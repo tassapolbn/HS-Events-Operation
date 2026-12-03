@@ -1,4 +1,5 @@
 import { searchEvents, searchRequests } from '../lib/boardSearch';
+import { activeRequestCounts, activeRequestTotal } from '../lib/requestAlerts';
 import { useSearchParams } from 'react-router-dom';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { CalendarDays, Inbox, Printer } from 'lucide-react';
@@ -86,7 +87,9 @@ export function DisplayBoardPage({
   initialTab?: DisplayTab;
   campus?: Campus;
 }) {
-  const { t, lang } = useLanguage();
+  const { t, lang, deptName } = useLanguage();
+  const th = lang === 'th';
+  const requestsSection = useRef<HTMLElement>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const [presenting, setPresenting] = useState(() => searchParams.get('tv') === '1');
   const restoredDepartment = useRef<string | null>(null);
@@ -199,6 +202,9 @@ export function DisplayBoardPage({
   const announcements = announcementsQuery.data;
   const rawEventsQuery = useDisplayEvents(campus, eventId);
   const rawRequestsQuery = useDisplayRequests(campus);
+  const requestCounts = useMemo(() => activeRequestCounts(rawRequestsQuery.data ?? []), [rawRequestsQuery.data]);
+  const requestTotal = activeRequestTotal(requestCounts);
+  const departmentRequestCount = activeRequestTotal(requestCounts, selectedDept);
   const openCounts = useMemo(() => openJobsByDepartment(rawEventsQuery.data ?? [], schoolToday()), [rawEventsQuery.data, clockTick]);
   const liveSchedule = useMemo(() => {
     const now = Date.now();
@@ -273,6 +279,18 @@ export function DisplayBoardPage({
     return { active, done };
   })();
 
+  const selectDepartment = (next: string) => {
+    if (focused) setSearchParams({});
+    const key = boardDepartmentKey(campus);
+    restoredDepartment.current = key;
+    setSelectedDept(next);
+    try {
+      localStorage.setItem(key, next);
+    } catch {
+      // The choice still applies when storage is unavailable.
+    }
+  };
+
   const scopeToggle = !presenting && (
     <BoardScopeToggle scope={scope} onChange={setScope} activeCount={scopeCounts.active} doneCount={scopeCounts.done}
       extraHint={combined ? t('display.combinedHint') : undefined}
@@ -286,6 +304,7 @@ export function DisplayBoardPage({
       className={selectedDepartment && !focused ? 'print:hidden' : undefined}
       autoScroll={autoScroll}
       openCounts={openCounts}
+      requestCounts={requestCounts}
       tab={requestId ? 'requests' : eventId ? 'events' : tab}
       onTabChange={(next) => { if (focused) setSearchParams({}); setTab(next); }}
       search={search}
@@ -294,17 +313,7 @@ export function DisplayBoardPage({
       onScaleChange={setScale}
       departments={departmentList}
       selectedDepartmentId={focused ? '' : selectedDept}
-      onSelectDepartment={(next) => {
-        if (focused) setSearchParams({});
-        const key = boardDepartmentKey(campus);
-        restoredDepartment.current = key;
-        setSelectedDept(next);
-        try {
-          localStorage.setItem(key, next);
-        } catch {
-          // The choice still applies when storage is unavailable.
-        }
-      }}
+      onSelectDepartment={selectDepartment}
       presenting={presenting}
       onTogglePresentation={togglePresentation}
       onRefresh={() => {
@@ -321,6 +330,19 @@ export function DisplayBoardPage({
       <BoardInlineEditContext.Provider value={!presenting}>
       {/* What is on today and tomorrow */}
       {!focused && <DayAlertBar alerts={boardAlerts} size="board" />}
+      {!focused && !combined && tab === 'events' && requestTotal > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          <span className="font-bold">{th ? 'คำขอจากแผนกที่ยังเปิดอยู่:' : 'Open department requests:'}</span>
+          {departmentList.filter(dept => requestCounts[dept.id] > 0).map((dept, index) => (
+            <span key={dept.id} className="inline-flex min-w-0 items-center gap-2">
+              {index > 0 && <span aria-hidden>·</span>}
+              {presenting ? <span className="break-words">{deptName(dept)} {requestCounts[dept.id]}</span> :
+                <button type="button" onClick={() => selectDepartment(dept.id)} className="min-w-0 break-words rounded-lg py-2 text-left font-semibold underline">{deptName(dept)} {requestCounts[dept.id]}</button>}
+            </span>
+          ))}
+          {!presenting && <button type="button" onClick={() => setTab('requests')} className="rounded-lg px-2 py-2 font-bold underline">{th ? 'ดูคำขอ' : 'View requests'}</button>}
+        </div>
+      )}
       {presenting && <NowNextStrip schedule={liveSchedule} departments={departmentList} />}
       {/* Today's notices from the Events team */}
       {!focused && (announcements ?? []).length > 0 && (
@@ -350,6 +372,12 @@ export function DisplayBoardPage({
         </div>
       ) : combined ? (
         <div className="space-y-4">
+          {!presenting && departmentRequestCount > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 xl:hidden">
+              <p className="min-w-0 flex-1 break-words">{th ? `${deptName(selectedDepartment)} มีคำขอที่ยังเปิดอยู่ ${departmentRequestCount} รายการ` : `${deptName(selectedDepartment)} has ${departmentRequestCount} open requests`}</p>
+              <button type="button" className="rounded-lg px-2 py-2 font-bold underline" onClick={() => requestsSection.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })}>{th ? 'ดูคำขอ' : 'Show requests'}</button>
+            </div>
+          )}
           {scopeToggle}
           <div className="grid gap-6 xl:grid-cols-5">
             <section className="min-w-0 xl:col-span-3">
@@ -372,7 +400,7 @@ export function DisplayBoardPage({
                 <EmptyState icon={CalendarDays} message={t('display.noDeptEvents')} />
               )}
             </section>
-            <section className="min-w-0 xl:col-span-2">
+            <section ref={requestsSection} id="department-requests" className="min-w-0 scroll-mt-[calc(var(--board-sticky-top)+1rem)] xl:col-span-2">
               <PanelHeading icon={Inbox} title={t('display.deptRequests')} department={selectedDepartment} />
               <RequestsBoard
                 requests={requestsQuery.data}

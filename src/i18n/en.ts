@@ -636,6 +636,12 @@ export const en = {
     openTab: 'Open in new tab',
     uploading: 'Uploading...'
   },
+  requestAlerts: {
+    active: '{count} active',
+    reminder: 'Your department has {count} open requests',
+    view: 'View requests',
+    dismiss: 'Hide until the request count changes'
+  },
   myDept: {
     title: 'My Department',
     eventTasks: 'Event Tasks',

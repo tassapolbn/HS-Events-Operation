@@ -5,6 +5,9 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../../i18n';
 import { useAuth } from '../../contexts/AuthContext';
+import { useCampus } from '../../contexts/CampusContext';
+import { useActiveRequestCounts } from '../../hooks/useRequests';
+import { activeRequestTotal } from '../../lib/requestAlerts';
 import { cn } from '../../lib/utils';
 import { openGlobalSearch } from './GlobalSearch';
 
@@ -16,16 +19,20 @@ interface SidebarProps {
 export function Sidebar({ open, onClose }: SidebarProps) {
   const { t } = useLanguage();
   const { isEventsTeam, isAdmin, profile } = useAuth();
+  const { campusFilter } = useCampus();
+  const { data: requestCounts = {} } = useActiveRequestCounts(campusFilter);
+  const departmentCount = profile?.department_id ? activeRequestTotal(requestCounts, profile.department_id) : 0;
+  const requestCount = profile?.department_id && !isEventsTeam ? departmentCount : activeRequestTotal(requestCounts);
 
   const items = [
     { to: '/', icon: LayoutDashboard, label: t('nav.dashboard'), show: true },
     { to: '/events', icon: ClipboardList, label: t('nav.events'), show: true },
-    { to: '/requests', icon: Inbox, label: t('nav.requests'), show: true },
+    { to: '/requests', icon: Inbox, label: t('nav.requests'), show: true, count: requestCount },
     { to: '/calendar', icon: CalendarDays, label: t('nav.calendar'), show: true },
     { to: '/contacts', icon: BookUser, label: t('nav.contacts'), show: true },
     { to: '/templates', icon: LayoutTemplate, label: t('nav.templates'), show: isEventsTeam },
     { to: '/archive', icon: FolderArchive, label: t('nav.archive'), show: isEventsTeam },
-    { to: '/my-department', icon: Building2, label: t('nav.myDepartment'), show: !!profile?.department_id },
+    { to: '/my-department', icon: Building2, label: t('nav.myDepartment'), show: !!profile?.department_id, count: departmentCount },
     { to: '/users', icon: UsersRound, label: t('nav.users'), show: isAdmin }
   ];
 
@@ -79,7 +86,11 @@ export function Sidebar({ open, onClose }: SidebarProps) {
                 }
               >
                 <item.icon className="h-[18px] w-[18px]" />
-                {item.label}
+                <span className="min-w-0 flex-1">{item.label}</span>
+                {!!item.count && <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">
+                  <span aria-hidden>{item.count}</span>
+                  <span className="sr-only">{t('requestAlerts.active').replace('{count}', String(item.count))}</span>
+                </span>}
               </NavLink>
             ))}
           <div className="mt-5 border-t border-white/10 pt-4">

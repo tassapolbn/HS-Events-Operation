@@ -638,6 +638,12 @@ export const th: Dict = {
     openTab: 'เปิดในแท็บใหม่',
     uploading: 'กำลังอัปโหลด...'
   },
+  requestAlerts: {
+    active: 'ยังเปิดอยู่ {count} รายการ',
+    reminder: 'แผนกของคุณมีคำขอที่ยังเปิดอยู่ {count} รายการ',
+    view: 'ดูคำขอ',
+    dismiss: 'ซ่อนจนกว่าจำนวนคำขอจะเปลี่ยน'
+  },
   myDept: {
     title: 'แผนกของฉัน',
     eventTasks: 'งานกิจกรรม',

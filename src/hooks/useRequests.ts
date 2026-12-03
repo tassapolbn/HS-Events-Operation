@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { isArchiveSchemaMissing } from '../lib/archive';
+import { activeRequestCounts } from '../lib/requestAlerts';
 import type { DepartmentRequest } from '../types';
 
 export interface RequestFilters {
@@ -44,6 +45,28 @@ export function useRequests(filters: RequestFilters = {}) {
       if (isArchiveSchemaMissing(error)) ({ data, error } = await build(false));
       if (error) throw error;
       return (data ?? []) as DepartmentRequest[];
+    }
+  });
+}
+
+export function useActiveRequestCounts(campus?: string) {
+  return useQuery({
+    queryKey: ['requests', 'active-counts', campus ?? 'all'],
+    queryFn: async (): Promise<Record<string, number>> => {
+      const build = (hideArchived: boolean) => {
+        let query = supabase.from('department_requests')
+          .select('department_id, status')
+          .is('deleted_at', null)
+          .not('status', 'in', '(completed,cancelled)');
+        if (hideArchived) query = query.is('archived_at', null);
+        if (campus) query = query.eq('campus', campus);
+        return query;
+      };
+      let { data, error } = await build(true);
+      // Before the archive migration there is no archived_at and nothing is archived.
+      if (isArchiveSchemaMissing(error)) ({ data, error } = await build(false));
+      if (error) throw error;
+      return activeRequestCounts(data ?? []);
     }
   });
 }

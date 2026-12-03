@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Building2, CalendarDays, ClipboardList, Inbox, MapPin } from 'lucide-react';
 import { useMyDepartmentTasks } from '../hooks/useTasks';
 import { useRequests } from '../hooks/useRequests';
+import { activeRequestCounts, activeRequestTotal } from '../lib/requestAlerts';
 import { useDepartments } from '../hooks/useDepartments';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../i18n';
@@ -17,7 +17,13 @@ export function MyDepartmentPage() {
   const { t, deptName, lang } = useLanguage();
   const { profile } = useAuth();
   const navigate = useNavigate();
-  const [tab, setTab] = useState<'tasks' | 'requests'>('tasks');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get('tab') === 'requests' ? 'requests' : 'tasks';
+  const setTab = (next: 'tasks' | 'requests') => setSearchParams(previous => {
+    const params = new URLSearchParams(previous);
+    params.set('tab', next);
+    return params;
+  }, { replace: true });
 
   const { data: departments } = useDepartments();
   const dept = (departments ?? []).find((d) => d.id === profile?.department_id);
@@ -31,6 +37,7 @@ export function MyDepartmentPage() {
   }
 
   const Icon = departmentIcon(dept?.icon ?? 'users');
+  const requestCount = activeRequestTotal(activeRequestCounts(requests ?? []), profile.department_id);
 
   return (
     <div className="animate-fade-in space-y-5">
@@ -48,6 +55,7 @@ export function MyDepartmentPage() {
 
       <div className="flex rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900 sm:w-fit">
         <button
+          type="button"
           onClick={() => setTab('tasks')}
           className={cn(
             'flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition-colors sm:flex-none',
@@ -57,6 +65,7 @@ export function MyDepartmentPage() {
           <ClipboardList className="h-4 w-4" /> {t('myDept.eventTasks')}
         </button>
         <button
+          type="button"
           onClick={() => setTab('requests')}
           className={cn(
             'flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition-colors sm:flex-none',
@@ -64,6 +73,10 @@ export function MyDepartmentPage() {
           )}
         >
           <Inbox className="h-4 w-4" /> {t('myDept.requests')}
+          {requestCount > 0 && <span className="rounded-full bg-amber-100 px-2 text-xs font-bold text-amber-950">
+            <span aria-hidden>{requestCount}</span>
+            <span className="sr-only">{t('requestAlerts.active').replace('{count}', String(requestCount))}</span>
+          </span>}
         </button>
       </div>
 

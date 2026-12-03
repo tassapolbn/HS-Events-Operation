@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { activeRequestCounts, activeRequestTotal } from '../src/lib/requestAlerts.ts';
+
+const source = path => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
+
+test('active requests exclude completed and cancelled and count each department', () => {
+  const requests = [
+    { department_id: 'maintenance', status: 'new' },
+    { department_id: 'maintenance', status: 'in_progress' },
+    { department_id: 'it', status: 'acknowledged' },
+    { department_id: 'it', status: 'completed' },
+    { department_id: 'maintenance', status: 'cancelled' },
+    { department_id: 'kitchen', status: 'completed' }
+  ];
+  assert.deepEqual(activeRequestCounts(requests), { maintenance: 2, it: 1 });
+});
+
+test('totals support one department, all departments and empty input', () => {
+  const counts = { maintenance: 2, it: 1 };
+  assert.equal(activeRequestTotal(counts, 'maintenance'), 2);
+  assert.equal(activeRequestTotal(counts, 'missing'), 0);
+  assert.equal(activeRequestTotal(counts), 3);
+  assert.equal(activeRequestTotal(counts, ''), 3);
+  assert.deepEqual(activeRequestCounts([]), {});
+  assert.equal(activeRequestTotal({}), 0);
+  assert.equal(activeRequestTotal({}, 'it'), 0);
+});
+
+test('board alert counts come from the raw feed and are passed to the shell', () => {
+  const board = source('pages/DisplayBoardPage.tsx');
+  assert.match(board, /const requestCounts = useMemo\(\(\) => activeRequestCounts\(rawRequestsQuery\.data \?\? \[\]\), \[rawRequestsQuery\.data\]\)/);
+  assert.match(board, /requestCounts=\{requestCounts\}/);
+  assert.match(board, /onSelectDepartment=\{selectDepartment\}/);
+  assert.match(board, /onClick=\{\(\) => selectDepartment\(dept\.id\)\}/);
+  assert.match(board, /scrollIntoView\([\s\S]*?prefers-reduced-motion/);
+});
+
+test('display shell has an accessible requests tab badge and distinct department badges', () => {
+  const shell = source('components/display/DisplayShell.tsx');
+  assert.match(shell, /activeRequestTotal\(requestCounts, selectedDepartmentId\)/);
+  assert.match(shell, /key === 'requests' && requestCount > 0 && <span aria-hidden className="[^"]*bg-amber-100/);
+  assert.match(shell, /aria-label=\{key === 'requests' && requestCount > 0/);
+  assert.match(shell, /requestBadge\(requestCounts\[dept\.id\] \?\? 0, active\)/);
+});
+
+test('counts query uses request invalidation, campus and archive-safe filtering', () => {
+  const hook = source('hooks/useRequests.ts').split('export function useActiveRequestCounts')[1].split('export function useRequest(')[0];
+  assert.match(hook, /queryKey: \['requests', 'active-counts', campus \?\? 'all'\]/);
+  assert.match(hook, /\.select\('department_id, status'\)/);
+  assert.match(hook, /\.is\('deleted_at', null\)/);
+  assert.match(hook, /\.is\('archived_at', null\)/);
+  assert.match(hook, /\.not\('status', 'in', '\(completed,cancelled\)'\)/);
+  assert.match(hook, /if \(campus\) query = query\.eq\('campus', campus\)/);
+  assert.match(hook, /isArchiveSchemaMissing\(error\).*build\(false\)/);
+  assert.match(hook, /return activeRequestCounts\(data \?\? \[\]\)/);
+});
+
+test('signed-in alerts use campus counts in navigation and all campuses in the reminder', () => {
+  const sidebar = source('components/layout/Sidebar.tsx');
+  assert.match(sidebar, /useActiveRequestCounts\(campusFilter\)/);
+  assert.match(sidebar, /profile\?\.department_id && !isEventsTeam \? departmentCount : activeRequestTotal/);
+  assert.match(source('components/layout/AppLayout.tsx'), /<TodayAlerts \/>\s*<RequestAlerts \/>/);
+  const reminder = source('components/layout/RequestAlerts.tsx');
+  assert.match(reminder, /useActiveRequestCounts\(\)/);
+  assert.match(reminder, /!departmentId \|\| isEventsTeam \|\| count === 0 \|\| hidden === signature/);
+  assert.match(reminder, /searchParams\.get\('tab'\) === 'requests'/);
+  assert.match(reminder, /to="\/my-department\?tab=requests"/);
+  assert.match(reminder, /localStorage\.removeItem\(HIDDEN_KEY\)/);
+  assert.match(source('pages/MyDepartmentPage.tsx'), /searchParams\.get\('tab'\) === 'requests'/);
+});
