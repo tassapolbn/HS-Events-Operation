@@ -112,7 +112,7 @@ export function NotifyModal({ open, onClose, type, targetId, departments, sugges
                 <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">{deptName(dept)}</span>
                 <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   {dept.emails.map((email) => (
-                    <span key={email} className="inline-flex items-center gap-1 text-xs text-slate-400">
+                    <span key={email} className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
                       <Mail className="h-3 w-3" /> {email}
                     </span>
                   ))}

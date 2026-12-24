@@ -167,7 +167,7 @@ export function SessionImportModal({ open, onClose, eventId, eventDate, sessions
           {isLoading ? (
             <Spinner />
           ) : filtered.length === 0 ? (
-            <p className="px-1 py-4 text-xs italic text-slate-400">{t('sessions.noSourceEvents')}</p>
+            <p className="px-1 py-4 text-xs italic text-slate-500 dark:text-slate-400">{t('sessions.noSourceEvents')}</p>
           ) : (
             <ul className="max-h-72 space-y-1 overflow-y-auto pr-1">
               {filtered.map((event) => (
@@ -187,7 +187,7 @@ export function SessionImportModal({ open, onClose, eventId, eventDate, sessions
                     <span className="block truncate text-[13px] font-semibold text-slate-800 dark:text-slate-100">
                       {event.name}
                     </span>
-                    <span className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
+                    <span className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                       <span className="inline-flex items-center gap-1">
                         <CalendarDays className="h-3 w-3" /> {formatDate(event.event_date, lang, 'd MMM yyyy')}
                       </span>
@@ -205,7 +205,7 @@ export function SessionImportModal({ open, onClose, eventId, eventDate, sessions
         {/* Sessions of the chosen event */}
         <div className="space-y-3 sm:col-span-3">
           {!sourceEventId ? (
-            <p className="px-1 py-4 text-xs italic text-slate-400">{t('sessions.importHint')}</p>
+            <p className="px-1 py-4 text-xs italic text-slate-500 dark:text-slate-400">{t('sessions.importHint')}</p>
           ) : loadingSource ? (
             <Spinner />
           ) : (
@@ -259,7 +259,7 @@ export function SessionImportModal({ open, onClose, eventId, eventDate, sessions
                           <span className="block truncate text-[13px] font-semibold text-slate-800 dark:text-slate-100">
                             {session.title || formatDate(session.session_date, lang, 'EEEE d MMMM')}
                           </span>
-                          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400">
+                          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500 dark:text-slate-400">
                             <span className="inline-flex items-center gap-1">
                               <CalendarDays className="h-3 w-3" />
                               {formatDate(session.session_date, lang, 'd MMM')}

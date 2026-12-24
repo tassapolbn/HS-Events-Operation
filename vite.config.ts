@@ -16,6 +16,21 @@ function versionFile(): Plugin {
   };
 }
 
+/**
+ * Which file a module goes into: the libraries, the text editor, and one file
+ * with what every page shares. Everything else travels with the page that uses
+ * it (see src/App.tsx), instead of in dozens of tiny files.
+ */
+function fileFor(id: string): string | undefined {
+  const path = id.replace(/\\/g, '/');
+  if (/\/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom|@remix-run\/router)\//.test(path)) return 'vendor';
+  if (/\/node_modules\/@supabase\//.test(path)) return 'supabase';
+  if (/\/node_modules\/(@tiptap\/|prosemirror-)/.test(path)) return 'editor';
+  if (/\/node_modules\/(@tanstack|lucide-react|date-fns|clsx)\//.test(path)) return 'shared';
+  if (/\/src\/(lib|hooks|i18n|contexts|components\/ui)\//.test(path)) return 'shared';
+  return undefined;
+}
+
 export default defineConfig({
   plugins: [react(), versionFile()],
   define: {
@@ -26,20 +41,8 @@ export default defineConfig({
     chunkSizeWarningLimit: 1200,
     rollupOptions: {
       output: {
-        manualChunks: {
-          vendor: ['react', 'react-dom', 'react-router-dom'],
-          supabase: ['@supabase/supabase-js'],
-          editor: [
-            '@tiptap/react',
-            '@tiptap/starter-kit',
-            '@tiptap/extension-underline',
-            '@tiptap/extension-link',
-            '@tiptap/extension-text-align',
-            '@tiptap/extension-placeholder',
-            '@tiptap/extension-text-style',
-            '@tiptap/extension-color'
-          ]
-        }
+        manualChunks: fileFor,
+        experimentalMinChunkSize: 12_000
       }
     }
   }

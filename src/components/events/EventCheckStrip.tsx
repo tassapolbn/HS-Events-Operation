@@ -24,7 +24,7 @@ export function EventCheckStrip({ event, departments }: { event: EventWithTasks;
   const warningIcons = { 'no-jobs': ListTodo, 'no-time': Clock, 'no-place': MapPin, hidden: EyeOff };
 
   return (
-    <section aria-label={text('ตรวจงานก่อนวันงาน', 'Check before the day')} className="min-w-0 max-w-full rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+    <section aria-label={text('ตรวจงานก่อนวันงาน', 'Check before the day')} className="min-w-0 max-w-full rounded-2xl border border-slate-200/80 bg-white shadow-card dark:border-slate-800 dark:bg-slate-900">
       <div className="flex flex-wrap items-center gap-2 p-3">
         <h3 className="w-full text-sm font-bold text-navy-800 dark:text-white sm:w-auto">{text('ตรวจงานก่อนวันงาน', 'Check before the day')}</h3>
         <div className="flex w-full min-w-0 flex-wrap gap-1.5 sm:w-auto sm:flex-1">
@@ -42,15 +42,15 @@ export function EventCheckStrip({ event, departments }: { event: EventWithTasks;
           </span>
         )}
         <div className="flex w-full min-w-0 items-center justify-between gap-2 sm:w-auto">
-          <a href={`/display/${event.campus.toLowerCase()}?event=${event.id}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold text-navy-800 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:text-slate-200 dark:hover:bg-slate-800">
+          <a href={`/display/${event.campus.toLowerCase()}?event=${event.id}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold text-navy-800 [@media(pointer:coarse)]:min-h-10 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:text-slate-200 dark:hover:bg-slate-800">
             <Monitor aria-hidden="true" className="h-4 w-4" /> {text('ดูบนบอร์ด', 'Open on board')}
           </a>
-          <button type="button" aria-expanded={expanded} aria-controls={tableId} aria-label={text('แสดงหรือซ่อนรายละเอียดการตรวจงาน', 'Show or hide check details')} onClick={() => setExpanded(!expanded)} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:text-slate-300 dark:hover:bg-slate-800">
-            <ChevronDown aria-hidden="true" className={`h-4 w-4 ${expanded ? 'rotate-180' : ''}`} />
+          <button type="button" aria-expanded={expanded} aria-controls={tableId} aria-label={text('แสดงหรือซ่อนรายละเอียดการตรวจงาน', 'Show or hide check details')} onClick={() => setExpanded(!expanded)} className="rounded-lg p-2 [@media(pointer:coarse)]:p-3 text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:text-slate-300 dark:hover:bg-slate-800">
+            <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`} />
           </button>
         </div>
       </div>
-      <div id={tableId} hidden={!expanded} className="overflow-x-auto border-t border-slate-200 dark:border-slate-700">
+      <div id={tableId} hidden={!expanded} className="animate-fade-in overflow-x-auto border-t border-slate-200 dark:border-slate-700">
         <table className="w-full text-left text-xs text-slate-700 dark:text-slate-200">
           <caption className="sr-only">{text('จำนวนงานและงานเสร็จ แยกตามช่วงและแผนก', 'Total and completed jobs by session and department')}</caption>
           <thead className="bg-slate-50 dark:bg-slate-800">

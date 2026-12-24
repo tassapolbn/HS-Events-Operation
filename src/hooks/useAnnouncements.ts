@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { retryFailed } from '../lib/loadState';
 import { bangkokToday, type Announcement, type AnnouncementTone } from '../lib/announcements';
 import type { Campus } from '../types';
 
@@ -67,7 +68,7 @@ export interface BoardAnnouncement {
 /**
  * Today's notices for a display board. Reloaded with the events board when
  * the database raises its signal (see useDisplayLiveUpdates), at midnight and
- * once an hour, never on a timer of its own.
+ * once an hour. Only a read that failed is tried again on a timer.
  */
 export function useBoardAnnouncements(campus?: Campus) {
   return useQuery({
@@ -75,6 +76,7 @@ export function useBoardAnnouncements(campus?: Campus) {
     staleTime: 60 * 60_000,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+    refetchInterval: retryFailed,
     queryFn: async (): Promise<BoardAnnouncement[]> => {
       const { data, error } = await supabase.rpc('public_board_announcements', campus ? { p_campus: campus } : {});
       // A board opened before the database update shows no notices rather than an error

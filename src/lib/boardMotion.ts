@@ -17,6 +17,25 @@ export function changedTaskIds(previous: Map<string, string> | null, events: Rea
   return { next, changed };
 }
 
+/**
+ * Events whose last open job has just been ticked: nothing is open any more, and
+ * at least one of the jobs was open the last time the feed was read. Opening the
+ * board, or adding an event that is already done, is no such moment.
+ */
+export function completedEvents<T extends { tasks: ReadonlyArray<Pick<DisplayTask, 'id' | 'status'>> }>(
+  before: ReadonlyMap<string, string> | null,
+  events: readonly T[]
+): T[] {
+  if (before === null) return [];
+  return events.filter(({ tasks }) =>
+    tasks.every((task) => task.status === 'completed' || task.status === 'cancelled') &&
+    tasks.some((task) => {
+      const was = before.get(task.id);
+      return task.status === 'completed' && was !== undefined && was !== 'completed' && was !== 'cancelled';
+    })
+  );
+}
+
 export function sessionLiveState(
   session: { start_time: string | null; end_time: string | null },
   nowMs: number

@@ -25,6 +25,16 @@ export function scheduleLabel(value: string | null | undefined, lang: string, wi
   });
 }
 
+/** From the start of the work to its deadline: "24 Dec 2026, 09:00 – 16:00". Empty when neither is known. */
+export function scheduleRange(start: string | null | undefined, due: string | null | undefined, lang: string): string {
+  if (!start || !due) return start || due ? scheduleLabel(start || due, lang) : '';
+  const from = bangkokInput(start);
+  const to = due.length === 10 ? due : bangkokInput(due);
+  if (from.slice(0, 10) !== to.slice(0, 10)) return `${scheduleLabel(start, lang)} – ${scheduleLabel(due, lang)}`;
+  const until = to.slice(11);
+  return until && until !== from.slice(11) ? `${scheduleLabel(start, lang)} – ${until}` : scheduleLabel(start, lang);
+}
+
 export function requestDeadline(request: { due_at?: string | null; due_date: string | null }): number {
   const value = request.due_at || (request.due_date ? `${request.due_date}T23:59:59.999+07:00` : '');
   return value ? new Date(value).getTime() : Infinity;

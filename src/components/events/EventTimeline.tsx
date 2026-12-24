@@ -59,7 +59,7 @@ export function EventTimeline({ event }: { event: EventRow }) {
                     ? 'border-gold-400 bg-gold-400 text-navy-900'
                     : item.emphasized
                       ? 'border-gold-400 bg-white text-gold-600 ring-2 ring-gold-200 dark:bg-slate-900 dark:ring-gold-900'
-                      : 'border-slate-300 bg-white text-slate-400 dark:border-slate-600 dark:bg-slate-900'
+                      : 'border-slate-300 bg-white text-slate-500 dark:text-slate-400 dark:border-slate-600 dark:bg-slate-900'
                 )}
               >
                 {item.passed ? <Check className="h-3.5 w-3.5" /> : index + 1}
@@ -72,7 +72,7 @@ export function EventTimeline({ event }: { event: EventRow }) {
               >
                 {item.label}
               </span>
-              <span className={cn('text-xs font-bold', item.passed ? 'text-navy-800 dark:text-gold-300' : 'text-slate-400')}>
+              <span className={cn('text-xs font-bold', item.passed ? 'text-navy-800 dark:text-gold-300' : 'text-slate-500 dark:text-slate-400')}>
                 {item.display}
               </span>
             </div>
@@ -99,7 +99,7 @@ export function EventTimeline({ event }: { event: EventRow }) {
                   ? 'border-gold-400 bg-gold-400 text-navy-900'
                   : item.emphasized
                     ? 'border-gold-400 bg-white text-gold-600 ring-2 ring-gold-200 dark:bg-slate-900 dark:ring-gold-900'
-                    : 'border-slate-300 bg-white text-slate-400 dark:border-slate-600 dark:bg-slate-900'
+                    : 'border-slate-300 bg-white text-slate-500 dark:text-slate-400 dark:border-slate-600 dark:bg-slate-900'
               )}
             >
               {item.passed ? <Check className="h-3.5 w-3.5" /> : index + 1}
@@ -108,7 +108,7 @@ export function EventTimeline({ event }: { event: EventRow }) {
               <span className={cn('text-sm font-medium', item.emphasized ? 'font-bold text-gold-700 dark:text-gold-300' : 'text-slate-700 dark:text-slate-200')}>
                 {item.label}
               </span>
-              <span className={cn('text-sm font-bold', item.passed ? 'text-navy-800 dark:text-gold-300' : 'text-slate-400')}>
+              <span className={cn('text-sm font-bold', item.passed ? 'text-navy-800 dark:text-gold-300' : 'text-slate-500 dark:text-slate-400')}>
                 {item.display}
               </span>
             </div>

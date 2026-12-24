@@ -167,7 +167,7 @@ export function useMyDepartmentTasks(departmentId: string | null | undefined) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('event_tasks')
-        .select('*, events!inner(id, name, event_date, location, status, deleted_at)')
+        .select('*, events!inner(id, name, event_date, end_date, location, status, header_color, deleted_at)')
         .eq('department_id', departmentId!)
         .is('deleted_at', null)
         .is('events.deleted_at', null)
@@ -175,7 +175,7 @@ export function useMyDepartmentTasks(departmentId: string | null | undefined) {
         .order('created_at', { ascending: false });
       if (error) throw error;
       type Row = EventTask & {
-        events: { id: string; name: string; event_date: string; location: string; status: string };
+        events: { id: string; name: string; event_date: string; end_date: string | null; location: string; status: string; header_color: string };
       };
       return (data ?? []) as Row[];
     }

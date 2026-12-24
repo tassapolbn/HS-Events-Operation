@@ -141,7 +141,7 @@ export function SessionNotifyModal({
         </p>
 
         {groups.length === 0 && (
-          <p className="py-6 text-center text-sm italic text-slate-400">{t('tasks.noTasks')}</p>
+          <p className="py-6 text-center text-sm italic text-slate-500 dark:text-slate-400">{t('tasks.noTasks')}</p>
         )}
 
         {groups.map(({ dept, items }) => {
@@ -185,7 +185,7 @@ export function SessionNotifyModal({
                         />
                         <span className="min-w-0 flex-1">
                           <span className="block break-words text-sm font-semibold text-slate-700 dark:text-slate-200">
-                            {task.title || <em className="text-slate-400">{t('tasks.taskTitle')}</em>}
+                            {task.title || <em className="text-slate-500 dark:text-slate-400">{t('tasks.taskTitle')}</em>}
                           </span>
                           <span className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
                             {isNew ? (
@@ -193,16 +193,16 @@ export function SessionNotifyModal({
                                 <Sparkles className="h-3 w-3" /> {t('notify.neverSent')}
                               </span>
                             ) : (
-                              <span className="text-slate-400">
+                              <span className="text-slate-500 dark:text-slate-400">
                                 {t('notify.lastSent')} {formatDate(task.notified_at as string, lang, 'd MMM HH:mm')}
                               </span>
                             )}
                             {photos > 0 && (
-                              <span className="inline-flex items-center gap-1 text-slate-400">
+                              <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
                                 <ImageIcon className="h-3 w-3" /> {photos}
                               </span>
                             )}
-                            {task.assigned_staff && <span className="text-slate-400">{task.assigned_staff}</span>}
+                            {task.assigned_staff && <span className="text-slate-500 dark:text-slate-400">{task.assigned_staff}</span>}
                           </span>
                         </span>
                       </label>

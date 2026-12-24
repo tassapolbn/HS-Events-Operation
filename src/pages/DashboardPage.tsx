@@ -1,223 +1,176 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import {
-  CalendarDays, CheckCircle2, ClipboardList, Clock, Inbox, MapPin, Megaphone, Plus, TrendingUp
-} from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { CalendarDays, ChevronRight, ClipboardList, Inbox, Megaphone, Plus, TrendingUp, type LucideIcon } from 'lucide-react';
+import { useCalendarData } from '../hooks/useCalendar';
 import { useDashboard } from '../hooks/useDashboard';
 import { useDepartments } from '../hooks/useDepartments';
-import { useRecentActivity } from '../hooks/useAudit';
+import { useNow } from '../hooks/useNow';
 import { useAuth } from '../contexts/AuthContext';
 import { useCampus } from '../contexts/CampusContext';
 import { useLanguage } from '../i18n';
-import { Button } from '../components/ui/Button';
-import { Card, CardBody, CardHeader, CardTitle } from '../components/ui/Card';
-import { EventStatusBadge } from '../components/ui/Badge';
-import { Spinner } from '../components/ui/Spinner';
+import { Button, LinkButton } from '../components/ui/Button';
+import { Card, CardBody, CardHeader, CardLink, CardTitle } from '../components/ui/Card';
+import { CountUp } from '../components/ui/CountUp';
+import { ListHeading } from '../components/ui/ListHeading';
+import { LoadProblem } from '../components/ui/LoadProblem';
+import { ProgressBar } from '../components/ui/Progress';
+import { ActivityCard } from '../components/dashboard/ActivityCard';
+import { DashboardSkeleton } from '../components/dashboard/DashboardSkeleton';
 import { ProblemLogCard } from '../components/dashboard/ProblemLogCard';
+import { TodayStage } from '../components/dashboard/TodayStage';
+import { WorkloadCard } from '../components/dashboard/WorkloadCard';
+import { EventCard } from '../components/events/EventCard';
 import { DashboardAnnouncements } from '../components/announcements/DashboardAnnouncements';
 import { AnnouncementsManager } from '../components/announcements/AnnouncementsManager';
-import { departmentIcon } from '../lib/constants';
-import { formatDateTime, formatTime, formatDateRange } from '../lib/utils';
-import type { EventWithTasks } from '../types';
+import { schoolToday } from '../lib/archive';
+import { todayTomorrowAlerts } from '../lib/calendarDays';
+import { shiftDay } from '../lib/eventDays';
+import { todaySchedule } from '../lib/todaySchedule';
+import { fillTemplate } from '../lib/utils';
 
-export function DashboardPage() {
-  const { t, deptName, lang } = useLanguage();
-  const { profile, isEventsTeam, isAdmin } = useAuth();
-  const navigate = useNavigate();
-  const { campusFilter } = useCampus();
-  const { data, isLoading } = useDashboard(campusFilter);
-  const { data: departments } = useDepartments();
-  const { data: activity } = useRecentActivity(8);
-  const [managingAnnouncements, setManagingAnnouncements] = useState(false);
+/** Upcoming events listed here; the rest are on the Events page */
+const MOST_UPCOMING = 6;
 
-  if (isLoading || !data) return <Spinner />;
-
-  const stat = (icon: React.ReactNode, label: string, value: number | string, tone: string) => (
-    <Card className="p-4">
-      <div className="flex items-center gap-3">
-        <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${tone}`}>{icon}</span>
-        <div>
-          <p className="text-2xl font-bold text-slate-800 dark:text-white">{value}</p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">{label}</p>
-        </div>
-      </div>
+function FigureTile({ to, icon: Icon, label, value, look }: { to: string; icon: LucideIcon; label: string; value: number; look: string }) {
+  return (
+    <Card interactive className="group flex items-center gap-3 p-4">
+      <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${look}`}>
+        <Icon className="h-5 w-5" aria-hidden="true" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <CountUp value={value} className="block text-2xl font-extrabold leading-tight text-slate-900 dark:text-white" />
+        <CardLink to={to} className="block text-xs font-medium leading-snug text-slate-500 dark:text-slate-400">{label}</CardLink>
+      </span>
+      <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-300 transition-transform duration-200 group-hover:translate-x-0.5 dark:text-slate-600 max-sm:hidden" />
     </Card>
   );
+}
 
-  const eventRow = (event: EventWithTasks) => (
-    <li
-      key={event.id}
-      onClick={() => navigate(`/events/${event.id}`)}
-      className="flex cursor-pointer flex-wrap items-center gap-2 rounded-xl px-3 py-2.5 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
-    >
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{event.name}</p>
-        <p className="flex flex-wrap items-center gap-x-3 text-xs text-slate-400">
-          <span className="inline-flex items-center gap-1">
-            <CalendarDays className="h-3 w-3" /> {formatDateRange(event.event_date, event.end_date, lang)}
-          </span>
-          {event.event_start && (
-            <span className="inline-flex items-center gap-1">
-              <Clock className="h-3 w-3" /> {formatTime(event.event_start, lang)}
-            </span>
-          )}
-          {event.location && (
-            <span className="inline-flex items-center gap-1">
-              <MapPin className="h-3 w-3" /> {event.location}
-            </span>
-          )}
-        </p>
-      </div>
-      <EventStatusBadge status={event.status} />
-    </li>
+const headingLink = "relative before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] rounded text-xs font-semibold text-navy-700 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:text-gold-400";
+
+export function DashboardPage() {
+  const { t } = useLanguage();
+  const { isEventsTeam, isAdmin } = useAuth();
+  const { campusFilter } = useCampus();
+  const now = useNow(30_000);
+  const today = schoolToday(now);
+  const { data, isLoading, refetch } = useDashboard(campusFilter);
+  // The same question as the bar under the header on the other pages, so it is already answered
+  const { data: calendar, isLoading: calendarLoading } = useCalendarData(today, shiftDay(today, 1), campusFilter);
+  const { data: departments } = useDepartments();
+  const [managingAnnouncements, setManagingAnnouncements] = useState(false);
+
+  // Without the calendar the events themselves still say what is on, only not their sessions
+  const alerts = useMemo(
+    () => todayTomorrowAlerts(calendar?.events ?? data?.nearbyEvents ?? [], calendar?.sessions ?? [], today),
+    [calendar, data, today]
+  );
+  const tasks = useMemo(() => (data?.nearbyEvents ?? []).flatMap((event) => event.event_tasks), [data]);
+  const schedule = useMemo(
+    () => todaySchedule({ entries: alerts.find((alert) => alert.offset === 0)?.entries ?? [], tasks, now }),
+    [alerts, tasks, now]
+  );
+
+  if (!data && !isLoading) return <LoadProblem onRetry={refetch} />;
+  if (!data || calendarLoading) return <DashboardSkeleton />;
+
+  const jobs = data.pendingTasks + data.completedTasks;
+  const actions: ReactNode = isEventsTeam && (
+    <>
+      <LinkButton to="/events/new" variant="gold" size="sm"><Plus className="h-4 w-4" /> {t('dashboard.quickCreateEvent')}</LinkButton>
+      <LinkButton to="/requests/new" variant="stage" size="sm"><Plus className="h-4 w-4" /> {t('dashboard.quickCreateRequest')}</LinkButton>
+      <Button variant="stage" size="sm" onClick={() => setManagingAnnouncements(true)}>
+        <Megaphone className="h-4 w-4" /> {t('announcements.title')}
+      </Button>
+    </>
   );
 
   return (
-    <div className="animate-fade-in space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-navy-800 dark:text-white lg:text-3xl">
-            {t('dashboard.title')}
-          </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            {profile?.full_name ? `${profile.full_name}, ` : ''}{t('dashboard.welcome')}
-          </p>
-        </div>
-        {isEventsTeam && (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={() => setManagingAnnouncements(true)}>
-              <Megaphone className="h-4 w-4" /> {t('announcements.title')}
-            </Button>
-            <Link to="/events/new">
-              <Button variant="gold" size="sm"><Plus className="h-4 w-4" /> {t('dashboard.quickCreateEvent')}</Button>
-            </Link>
-            <Link to="/requests/new">
-              <Button variant="outline" size="sm"><Plus className="h-4 w-4" /> {t('dashboard.quickCreateRequest')}</Button>
-            </Link>
-          </div>
-        )}
-      </div>
+    <div className="animate-page-in space-y-6">
+      <TodayStage
+        today={today}
+        now={now}
+        schedule={schedule}
+        tomorrow={alerts.find((alert) => alert.offset === 1)?.entries ?? []}
+        nextEvent={data.upcomingEvents[0] ?? null}
+        departments={departments ?? []}
+        actions={actions}
+      />
 
       {/* Notices from the Events team, for today and this campus */}
       <DashboardAnnouncements campus={campusFilter} />
       {isEventsTeam && <AnnouncementsManager open={managingAnnouncements} onClose={() => setManagingAnnouncements(false)} />}
 
-      {/* Stat cards */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {stat(<CalendarDays className="h-5 w-5 text-navy-700 dark:text-navy-200" />, t('dashboard.todaysEvents'), data.todayEvents.length, 'bg-navy-100 dark:bg-navy-800')}
-        {stat(<TrendingUp className="h-5 w-5 text-gold-600 dark:text-gold-300" />, t('dashboard.upcomingEvents'), data.upcomingEvents.length, 'bg-gold-100 dark:bg-gold-900/40')}
-        {stat(<ClipboardList className="h-5 w-5 text-sky-600 dark:text-sky-300" />, t('dashboard.pendingTasks'), data.pendingTasks, 'bg-sky-100 dark:bg-sky-900/40')}
-        {stat(<CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-300" />, t('dashboard.completedTasks'), data.completedTasks, 'bg-emerald-100 dark:bg-emerald-900/40')}
+        <FigureTile to="/calendar" icon={CalendarDays} label={t('dashboard.todaysEvents')} value={data.todayEvents.length} look="bg-navy-100 text-navy-700 dark:bg-navy-800 dark:text-navy-100" />
+        <FigureTile to="/events" icon={TrendingUp} label={t('dashboard.upcomingEvents')} value={data.upcomingEvents.length} look="bg-gold-100 text-gold-800 dark:bg-gold-950/60 dark:text-gold-300" />
+        <Card className="col-span-2 flex items-center gap-3 p-4">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+            <ClipboardList className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                {t('dashboard.jobs')}
+                <span className="ml-2 text-xs font-medium tabular-nums text-slate-500 dark:text-slate-400">
+                  {jobs === 0 ? t('dashboard.noJobs') : fillTemplate(t('dashboard.doneOf'), { done: data.completedTasks, total: jobs })}
+                </span>
+              </span>
+              {data.pendingTasks > 0 && <span className="text-sm font-bold tabular-nums text-slate-800 dark:text-slate-100">{fillTemplate(t('dashboard.left'), { n: data.pendingTasks })}</span>}
+            </p>
+            <ProgressBar
+              value={data.completedTasks}
+              max={jobs}
+              color="#059669"
+              label={fillTemplate(t('dashboard.doneOf'), { done: data.completedTasks, total: jobs })}
+              className="mt-2.5"
+            />
+          </div>
+        </Card>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-3">
-        <div className="space-y-5 lg:col-span-2">
-          {/* Today */}
-          <Card>
-            <CardHeader>
-              <CardTitle>{t('dashboard.todaysEvents')}</CardTitle>
-              <Link to="/calendar" className="text-xs font-medium text-navy-600 hover:underline dark:text-gold-400">
-                {t('dashboard.calendar')}
-              </Link>
-            </CardHeader>
-            <CardBody className="px-2 py-2">
-              {data.todayEvents.length === 0 ? (
-                <p className="px-3 py-6 text-center text-sm text-slate-400">{t('dashboard.noEventsToday')}</p>
-              ) : (
-                <ul className="divide-y divide-slate-50 dark:divide-slate-800/60">{data.todayEvents.map(eventRow)}</ul>
-              )}
-            </CardBody>
-          </Card>
-
-          {/* Upcoming */}
-          <Card>
-            <CardHeader>
-              <CardTitle>{t('dashboard.upcomingEvents')}</CardTitle>
-              <Link to="/events" className="text-xs font-medium text-navy-600 hover:underline dark:text-gold-400">
-                {t('common.viewAll')}
-              </Link>
-            </CardHeader>
-            <CardBody className="px-2 py-2">
-              {data.upcomingEvents.length === 0 ? (
-                <p className="px-3 py-6 text-center text-sm text-slate-400">{t('dashboard.noUpcoming')}</p>
-              ) : (
-                <ul className="divide-y divide-slate-50 dark:divide-slate-800/60">
-                  {data.upcomingEvents.slice(0, 6).map(eventRow)}
-                </ul>
-              )}
-            </CardBody>
-          </Card>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="space-y-6 lg:col-span-2">
+          {data.todayEvents.length > 0 && (
+            <section className="space-y-3">
+              <ListHeading
+                live
+                label={t('dashboard.todaysEvents')}
+                count={data.todayEvents.length}
+                action={<Link to="/calendar" className={headingLink}>{t('dashboard.calendar')}</Link>}
+              />
+              {data.todayEvents.map((event, i) => <EventCard key={event.id} event={event} departments={departments ?? []} today={today} compact index={i} />)}
+            </section>
+          )}
+          <section className="space-y-3">
+            <ListHeading
+              label={t('dashboard.upcomingEvents')}
+              count={data.upcomingEvents.length}
+              action={<Link to="/events" className={headingLink}>{t('common.viewAll')}</Link>}
+            />
+            {data.upcomingEvents.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">{t('dashboard.noUpcoming')}</p>
+            ) : (
+              data.upcomingEvents.slice(0, MOST_UPCOMING).map((event, i) => (
+                <EventCard key={event.id} event={event} departments={departments ?? []} today={today} compact index={data.todayEvents.length + i} />
+              ))
+            )}
+          </section>
         </div>
 
-        <div className="space-y-5">
-          {/* Problems people met in the app, for whoever looks after it */}
-          {isAdmin && <ProblemLogCard />}
-
-          {/* Department workload */}
-          <Card>
-            <CardHeader><CardTitle>{t('dashboard.departmentWorkload')}</CardTitle></CardHeader>
-            <CardBody className="space-y-4">
-              {(departments ?? []).map((dept) => {
-                const load = data.workload[dept.id] ?? { open: 0, total: 0 };
-                const pct = load.total > 0 ? Math.round((load.open / Math.max(load.total, 1)) * 100) : 0;
-                const Icon = departmentIcon(dept.icon);
-                return (
-                  <div key={dept.id}>
-                    <div className="mb-1 flex items-center justify-between gap-2">
-                      <span className="flex min-w-0 items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-white" style={{ backgroundColor: dept.color }}>
-                          <Icon className="h-3.5 w-3.5" />
-                        </span>
-                        <span className="truncate">{deptName(dept)}</span>
-                      </span>
-                      <span className="shrink-0 text-xs text-slate-400">{load.open} {t('dashboard.openTasks')}</span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                      <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, backgroundColor: dept.color }} />
-                    </div>
-                  </div>
-                );
-              })}
-            </CardBody>
-          </Card>
-
-          {/* Recent activity */}
-          {isEventsTeam && (
-            <Card>
-              <CardHeader><CardTitle>{t('dashboard.recentActivity')}</CardTitle></CardHeader>
-              <CardBody className="px-3 py-2">
-                {!activity || activity.length === 0 ? (
-                  <p className="py-5 text-center text-sm text-slate-400">{t('dashboard.noActivity')}</p>
-                ) : (
-                  <ul className="divide-y divide-slate-50 dark:divide-slate-800/60">
-                    {activity.map((entry) => (
-                      <li key={entry.id} className="px-1 py-2.5">
-                        <p className="text-xs text-slate-600 dark:text-slate-300">
-                          <span className="font-semibold">{entry.changed_by_profile?.full_name ?? '-'}</span>{' '}
-                          <span className="text-slate-400">{t(`audit.${entry.action}` as never).toLowerCase()}</span>{' '}
-                          <span className="font-medium">
-                            {String((entry.new_data?.name ?? entry.new_data?.title ?? entry.old_data?.name ?? entry.old_data?.title ?? entry.table_name) || '')}
-                          </span>
-                        </p>
-                        <p className="text-[11px] text-slate-400">{formatDateTime(entry.created_at, lang)}</p>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </CardBody>
-            </Card>
-          )}
-
+        <div className="space-y-6">
           {!isEventsTeam && (
             <Card>
               <CardHeader><CardTitle>{t('nav.myDepartment')}</CardTitle></CardHeader>
               <CardBody>
-                <Link to="/my-department">
-                  <Button variant="outline" className="w-full"><Inbox className="h-4 w-4" /> {t('myDept.title')}</Button>
-                </Link>
+                <LinkButton to="/my-department" variant="outline" className="w-full"><Inbox className="h-4 w-4" /> {t('myDept.title')}</LinkButton>
               </CardBody>
             </Card>
           )}
+          <WorkloadCard departments={departments ?? []} workload={data.workload} />
+          {/* Problems people met in the app, for whoever looks after it */}
+          {isAdmin && <ProblemLogCard />}
+          {isEventsTeam && <ActivityCard now={now} />}
         </div>
       </div>
     </div>

@@ -91,7 +91,7 @@ export function SaveTemplateModal({ open, onClose, event, departments, attachmen
           />
           {t('templates.includeAttachments')} ({attachments.length})
         </label>
-        <p className="text-xs text-slate-400">
+        <p className="text-xs text-slate-500 dark:text-slate-400">
           {event.event_tasks.length} {t('templates.tasksIncluded')}
           {event.event_sessions.length > 0 &&
             ` - ${event.event_sessions.length} ${t('templates.sessionsIncluded')}`}

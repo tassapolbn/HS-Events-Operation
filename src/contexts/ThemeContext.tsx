@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
 
 type Theme = 'light' | 'dark';
 
@@ -21,7 +21,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // How many open pages insist on light. The display board is the only one.
   const [lightHolds, setLightHolds] = useState(0);
 
-  useEffect(() => {
+  // Before the screen is drawn, so nothing is ever painted in the wrong theme
+  useLayoutEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark' && lightHolds === 0);
     localStorage.setItem(STORAGE_KEY, theme);
   }, [theme, lightHolds]);
@@ -54,7 +55,8 @@ export function useTheme(): ThemeContextValue {
 export function useLightModeOnly() {
   const ctx = useContext(ThemeContext);
   const hold = ctx?.holdLight;
-  useEffect(() => {
+  // Before the screen is drawn, so a dark theme never flashes on the board
+  useLayoutEffect(() => {
     if (!hold) return;
     hold(1);
     return () => hold(-1);

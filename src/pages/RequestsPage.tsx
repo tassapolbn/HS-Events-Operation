@@ -1,32 +1,40 @@
-import { scheduleLabel } from '../lib/requestSchedule';
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { CalendarDays, Inbox, MapPin, Plus, Search, SlidersHorizontal } from 'lucide-react';
+import { Inbox, Plus, SlidersHorizontal } from 'lucide-react';
 import { useRequests, type RequestFilters } from '../hooks/useRequests';
 import { useArchiveMutations } from '../hooks/useArchive';
 import { useDepartments } from '../hooks/useDepartments';
 import { useDebounce } from '../hooks/useDebounce';
-import { useLanguage } from '../i18n';
+import { useNow } from '../hooks/useNow';
+import { useLanguage, type TKey } from '../i18n';
 import { useAuth } from '../contexts/AuthContext';
 import { useCampus } from '../contexts/CampusContext';
 import { useToast } from '../components/ui/Toast';
-import { Button } from '../components/ui/Button';
+import { Button, LinkButton } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Input, Select } from '../components/ui/Input';
-import { PriorityBadge, TaskStatusBadge } from '../components/ui/Badge';
-import { CampusBadge } from '../components/ui/CampusBadge';
 import { EmptyState } from '../components/ui/EmptyState';
-import { Spinner } from '../components/ui/Spinner';
+import { ListHeading } from '../components/ui/ListHeading';
+import { LoadProblem } from '../components/ui/LoadProblem';
+import { SearchField } from '../components/ui/SearchField';
+import { ListSkeleton } from '../components/ui/Skeleton';
 import { ArchiveItemButton, ArchiveSweep, useArchiveFeedback } from '../components/archive/ArchiveControls';
-import { PRIORITIES, REQUEST_STATUSES, departmentIcon } from '../lib/constants';
+import { RequestCard } from '../components/requests/RequestCard';
+import { PRIORITIES, REQUEST_STATUSES } from '../lib/constants';
 import { hasArchiveColumns, requestArchiveReason, schoolToday } from '../lib/archive';
+import { groupRequests, type RequestGroupKey } from '../lib/requestDue';
+
+const GROUP_LABEL: Record<RequestGroupKey, TKey> = {
+  late: 'requests.groupLate',
+  open: 'requests.groupOpen',
+  closed: 'requests.groupClosed'
+};
 
 export function RequestsPage() {
-  const { t, deptName, lang } = useLanguage();
+  const { t, deptName } = useLanguage();
   const { isEventsTeam } = useAuth();
   const { campusFilter } = useCampus();
-  const navigate = useNavigate();
   const { data: departments } = useDepartments();
+  const now = useNow(60_000);
 
   const [search, setSearch] = useState('');
   const [showFilters, setShowFilters] = useState(false);
@@ -50,8 +58,14 @@ export function RequestsPage() {
     [debouncedSearch, departmentId, status, priority, dateFrom, dateTo, campusFilter]
   );
 
-  const { data: requests, isLoading } = useRequests(filters);
-  const hasFilters = !!(departmentId || status || priority || dateFrom || dateTo);
+  const { data: requests, isLoading, refetch } = useRequests(filters);
+  const filterCount = [departmentId, status, priority, dateFrom, dateTo].filter(Boolean).length;
+  const hasFilters = filterCount > 0;
+  const clearFilters = () => {
+    setDepartmentId(''); setStatus(''); setPriority(''); setDateFrom(''); setDateTo('');
+  };
+  // What is late first, then the nearest deadline
+  const groups = useMemo(() => groupRequests(requests ?? [], now), [requests, now]);
 
   const { toast } = useToast();
   const report = useArchiveFeedback();
@@ -85,7 +99,7 @@ export function RequestsPage() {
   };
 
   return (
-    <div className="animate-fade-in space-y-5">
+    <div className="animate-page-in space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-navy-800 dark:text-white lg:text-3xl">{t('requests.title')}</h1>
@@ -94,31 +108,21 @@ export function RequestsPage() {
         {isEventsTeam && (
           <div className="flex flex-wrap items-center gap-2">
             <ArchiveSweep kind="requests" items={archivable} onArchive={archive} busy={archiveRequests.isPending} />
-            <Link to="/requests/new">
-              <Button variant="gold"><Plus className="h-4 w-4" /> {t('requests.newRequest')}</Button>
-            </Link>
+            <LinkButton to="/requests/new" variant="gold"><Plus className="h-4 w-4" /> {t('requests.newRequest')}</LinkButton>
           </div>
         )}
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <div className="relative min-w-[220px] flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t('requests.searchPlaceholder')}
-            className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3 text-sm focus:border-navy-500 focus:outline-none focus:ring-2 focus:ring-navy-500/20 dark:border-slate-700 dark:bg-slate-900"
-          />
-        </div>
-        <Button variant={showFilters || hasFilters ? 'primary' : 'outline'} onClick={() => setShowFilters((v) => !v)}>
-          <SlidersHorizontal className="h-4 w-4" /> {t('common.filters')}
+        <SearchField label={t('requests.searchPlaceholder')} value={search} onChange={setSearch} className="min-w-[220px] flex-1" />
+        <Button variant={showFilters || hasFilters ? 'primary' : 'outline'} onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters}>
+          <SlidersHorizontal className="h-4 w-4" /> {t('common.filters')}{hasFilters && ` · ${filterCount}`}
         </Button>
       </div>
 
       {showFilters && (
         <Card className="animate-slide-up p-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Select label={t('common.department')} value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
               <option value="">{t('common.all')}</option>
               {(departments ?? []).map((d) => <option key={d.id} value={d.id}>{deptName(d)}</option>)}
@@ -134,62 +138,55 @@ export function RequestsPage() {
             <Input label={`${t('requests.requestDate')} · ${t('events.dateFrom')}`} type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
             <Input label={`${t('requests.requestDate')} · ${t('events.dateTo')}`} type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
           </div>
+          {hasFilters && (
+            <button type="button" onClick={clearFilters} className="relative mt-3 rounded text-xs font-semibold text-navy-700 underline-offset-2 before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:text-gold-400">
+              {t('common.clearFilters')}
+            </button>
+          )}
         </Card>
       )}
 
       {isLoading ? (
-        <Spinner />
-      ) : !requests || requests.length === 0 ? (
-        <EmptyState icon={Inbox} message={hasFilters || search ? t('common.noResults') : t('requests.noRequests')} />
+        <ListSkeleton />
+      ) : !requests ? (
+        <LoadProblem onRetry={refetch} />
+      ) : requests.length === 0 ? (
+        <EmptyState
+          icon={Inbox}
+          message={hasFilters || search ? t('common.noResults') : t('requests.noRequests')}
+          action={
+            isEventsTeam && !hasFilters && !search ? (
+              <LinkButton to="/requests/new" size="sm" variant="gold"><Plus className="h-4 w-4" /> {t('requests.newRequest')}</LinkButton>
+            ) : undefined
+          }
+        />
       ) : (
-        <div className="grid gap-3">
-          {requests.map((request) => {
-            const dept = (departments ?? []).find((d) => d.id === request.department_id);
-            const Icon = departmentIcon(dept?.icon ?? 'users');
+        <div className="space-y-6">
+          {groups.map((group, groupIndex) => {
+            const before = groups.slice(0, groupIndex).reduce((sum, item) => sum + item.requests.length, 0);
             return (
-              <Card key={request.id} onClick={() => navigate(`/requests/${request.id}`)} className="p-4 sm:p-5">
-                <div className="flex flex-wrap items-start gap-3">
-                  {dept && (
-                    <span
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white"
-                      style={{ backgroundColor: dept.color }}
-                      title={deptName(dept)}
-                    >
-                      <Icon className="h-5 w-5" />
-                    </span>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <h3 className="text-base font-bold text-slate-800 dark:text-slate-100">{request.title}</h3>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-                      {dept && <span className="font-medium" style={{ color: dept.color }}>{deptName(dept)}</span>}
-                      <span className="inline-flex items-center gap-1.5">
-                        <CalendarDays className="h-3.5 w-3.5" /> {t('requests.setupTime')}: {scheduleLabel(request.setup_datetime, lang)}
-                      </span>
-                      {(request.due_at || request.due_date) && (
-                        <span>{t('requests.dueDate')}: {scheduleLabel(request.due_at || request.due_date, lang)}</span>
-                      )}
-                      {request.location && (
-                        <span className="inline-flex items-center gap-1.5">
-                          <MapPin className="h-3.5 w-3.5" /> {request.location}
-                        </span>
-                      )}
-                      {request.reference && <span>{t('requests.reference')}: {request.reference}</span>}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <CampusBadge campus={request.campus} />
-                    <PriorityBadge priority={request.priority} />
-                    <TaskStatusBadge status={request.status} />
-                    {isEventsTeam && archivableIds.has(request.id) && (
-                      <ArchiveItemButton
-                        label={`${t('archive.archive')}: ${request.title}`}
-                        disabled={archiveRequests.isPending}
-                        onArchive={() => archive([request.id])}
-                      />
-                    )}
-                  </div>
-                </div>
-              </Card>
+              <section key={group.key} data-request-group={group.key} className="space-y-3">
+                <ListHeading label={t(GROUP_LABEL[group.key])} count={group.requests.length} />
+                {group.requests.map((request, i) => (
+                  <RequestCard
+                    key={request.id}
+                    request={request}
+                    department={(departments ?? []).find((d) => d.id === request.department_id)}
+                    now={now}
+                    index={before + i}
+                    quiet={group.key === 'closed'}
+                    actions={
+                      isEventsTeam && archivableIds.has(request.id) ? (
+                        <ArchiveItemButton
+                          label={`${t('archive.archive')}: ${request.title}`}
+                          disabled={archiveRequests.isPending}
+                          onArchive={() => archive([request.id])}
+                        />
+                      ) : undefined
+                    }
+                  />
+                ))}
+              </section>
             );
           })}
         </div>

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, Bell, CalendarDays, Clock, Import, LayoutTemplate, Layers, MapPin, Pencil, Plus,
+  ArrowLeft, Bell, CalendarDays, CheckCircle2, Clock, Import, LayoutTemplate, Layers, ListChecks, MapPin, Pencil, Plus,
   Table2, Trash2, Eye, LayoutGrid, Archive, ChevronDown
 } from 'lucide-react';
 import { useEvent, useEventMutations } from '../hooks/useEvents';
@@ -13,14 +13,20 @@ import { useSessionMutations } from '../hooks/useSessions';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../i18n';
 import { useToast } from '../components/ui/Toast';
-import { Button } from '../components/ui/Button';
+import { Button, LinkButton } from '../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../components/ui/Card';
-import { EventStatusBadge, Badge } from '../components/ui/Badge';
-import { Spinner } from '../components/ui/Spinner';
+import { EventStatusBadge } from '../components/ui/Badge';
+import { CampusBadge } from '../components/ui/CampusBadge';
+import { DateTile } from '../components/ui/DateTile';
+import { LoadProblem } from '../components/ui/LoadProblem';
+import { ProgressBar } from '../components/ui/Progress';
+import { Segmented } from '../components/ui/Segmented';
+import { PageSkeleton } from '../components/ui/Skeleton';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { RichTextViewer } from '../components/editor/RichTextViewer';
 import { EventTimeline } from '../components/events/EventTimeline';
 import { DepartmentSection } from '../components/events/DepartmentSection';
+import { DistanceChip } from '../components/events/DistanceChip';
 import { TaskGrid } from '../components/events/TaskGrid';
 import { TaskFormModal } from '../components/events/TaskFormModal';
 import { TaskDetailModal } from '../components/events/TaskDetailModal';
@@ -35,8 +41,14 @@ import { SessionImportModal } from '../components/events/SessionImportModal';
 import { AuditHistory } from '../components/events/AuditHistory';
 import { AttachmentSection } from '../components/attachments/AttachmentSection';
 import { ArchivedBanner, useArchiveFeedback } from '../components/archive/ArchiveControls';
-import { eventArchiveReason } from '../lib/archive';
-import { cn, combineDateTime, formatDate, formatTime, isRichTextEmpty, formatDateRange } from '../lib/utils';
+import { eventArchiveReason, schoolToday } from '../lib/archive';
+import { departmentIcon } from '../lib/constants';
+import { eventCoversDay } from '../lib/eventDays';
+import { jobCount } from '../lib/jobCount';
+import { isGone } from '../lib/loadState';
+import { forgetEvent, rememberEvent } from '../lib/recentEvents';
+import { TONE_CHIP, toneOf, toneVars } from '../lib/tone';
+import { cn, combineDateTime, darkenColor, fillTemplate, formatDate, formatTime, isRichTextEmpty, formatDateRange, readableTextColor } from '../lib/utils';
 import { normalizeTimeInput } from '../lib/grid';
 import { sessionColor } from '../lib/sessionColors';
 import { copyTasks, getTaskClipboard, taskToClipboardItem } from '../lib/taskClipboard';
@@ -83,7 +95,7 @@ export function EventDetailPage() {
   const { toast } = useToast();
   const { isEventsTeam, profile } = useAuth();
 
-  const { data: event, isLoading, error } = useEvent(id);
+  const { data: event, isLoading, error, refetch } = useEvent(id);
   const { data: departments } = useDepartments();
   const { data: attachments } = useAttachments('event', id);
   const { deleteEvent, updateEvent } = useEventMutations();
@@ -118,6 +130,13 @@ export function EventDetailPage() {
 
   useEffect(() => { setDetailsOpen(null); }, [id]);
 
+  // The search box offers the events opened last
+  useEffect(() => {
+    if (isGone(error)) forgetEvent(id ?? '');
+    else if (event) rememberEvent({ id: event.id, name: event.name, date: event.event_date, color: event.header_color || '#1a3c5e', campus: event.campus });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event?.id, event?.name, event?.event_date, event?.header_color, event?.campus, error, id]);
+
   useEffect(() => {
     const taskId = searchParams.get('task');
     if (!taskId || !event) return;
@@ -138,14 +157,9 @@ export function EventDetailPage() {
     return sortedDepartments;
   }, [effectiveView, selectedDeptId, sortedDepartments, profile?.department_id]);
 
-  if (isLoading) return <Spinner />;
-  if (error || !event) {
-    return (
-      <div className="py-16 text-center">
-        <p className="text-slate-500">{t('errors.loadFailed')}</p>
-        <Link to="/events" className="mt-3 inline-block"><Button variant="outline">{t('common.back')}</Button></Link>
-      </div>
-    );
+  if (isLoading) return <PageSkeleton />;
+  if (!event || isGone(error)) {
+    return <LoadProblem onRetry={refetch} gone={isGone(error)} back={<LinkButton to="/events" variant="outline">{t('common.back')}</LinkButton>} />;
   }
 
   const sessions = event.event_sessions;
@@ -154,6 +168,10 @@ export function EventDetailPage() {
   const departmentsWithTasks = sortedDepartments.filter((d) =>
     event.event_tasks.some((task) => task.department_id === d.id)
   );
+
+  const today = schoolToday();
+  const jobs = jobCount(event.event_tasks);
+  const jobsLabel = fillTemplate(t('events.jobsDoneOf'), jobs);
 
   /** Next free position inside one department of one session */
   const nextSortOrder = (sessionId: string | null, departmentId: string) =>
@@ -178,6 +196,7 @@ export function EventDetailPage() {
 
   const handleDelete = async () => {
     await deleteEvent.mutateAsync(event.id);
+    forgetEvent(event.id);
     toast(t('common.deletedSuccess'));
     navigate('/events');
   };
@@ -306,7 +325,7 @@ export function EventDetailPage() {
     <div
       className={cn(
         'gap-4',
-        effectiveView === 'overview' ? 'grid items-start md:grid-cols-2 xl:grid-cols-4' : 'grid grid-cols-1'
+        effectiveView === 'overview' ? 'grid grid-cols-1 items-start md:grid-cols-2 xl:grid-cols-4' : 'grid grid-cols-1'
       )}
     >
       {visibleDepartments.map((dept) => (
@@ -349,11 +368,15 @@ export function EventDetailPage() {
   );
 
   const sessionHeader = (session: EventSession) => {
-    const sessionTasks = event.event_tasks.filter((task) => task.session_id === session.id);
-    const done = sessionTasks.filter((task) => task.status === 'completed').length;
+    const { done, total } = jobCount(event.event_tasks.filter((task) => task.session_id === session.id));
+    // Its own colour, the same as its band in the worksheet and its chip below the worksheet
+    const color = sessionColor(sessions, session.id);
     return (
-      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 rounded-2xl bg-gradient-to-r from-navy-800 to-navy-600 px-4 py-3 text-white shadow-sm dark:from-navy-900 dark:to-navy-700">
-        <Layers className="h-4 w-4 text-gold-400" />
+      <div
+        className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 rounded-2xl px-4 py-3 text-white shadow-sm"
+        style={{ backgroundImage: `linear-gradient(100deg, ${darkenColor(color, 0.62)}, ${color})` }}
+      >
+        <Layers className="h-4 w-4 text-white/80" />
         <span className="min-w-0 max-w-full break-words text-sm font-extrabold">
           {session.title || formatDate(session.session_date, lang, 'EEEE d MMMM')}
         </span>
@@ -373,7 +396,7 @@ export function EventDetailPage() {
         )}
         {session.is_hidden && <HiddenSessionBadge tone="dark" />}
         <span className="ml-auto rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-bold">
-          {done}/{sessionTasks.length}
+          {done}/{total}
         </span>
         {isEventsTeam && (
           <div className="w-full min-w-0 sm:w-auto">
@@ -393,41 +416,32 @@ export function EventDetailPage() {
     );
   };
 
-  const viewModeButton = (mode: ViewMode, icon: React.ReactNode, label: string) => (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      aria-pressed={effectiveView === mode}
-      onClick={() => {
-        setViewMode(mode);
-        try { localStorage.setItem(VIEW_MODE_KEY, mode); } catch { /* Storage can be blocked. */ }
-      }}
-      className={cn(
-        'flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 sm:min-h-0 sm:flex-none sm:px-3',
-        effectiveView === mode
-          ? 'bg-navy-800 text-white dark:bg-gold-400 dark:text-navy-900'
-          : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-      )}
-    >
-      {icon} <span className="hidden min-[400px]:inline">{label}</span>
-    </button>
-  );
+  const changeView = (mode: ViewMode) => {
+    setViewMode(mode);
+    try { localStorage.setItem(VIEW_MODE_KEY, mode); } catch { /* Storage can be blocked. */ }
+  };
 
   return (
-    <div className="min-w-0 max-w-full animate-fade-in space-y-5">
+    <div className="min-w-0 max-w-full animate-page-in space-y-5">
       {/* Keep the event header in the flow on phones */}
       <div
-        className="border-b border-slate-200 px-0 py-3 dark:border-slate-800 md:sticky md:top-16 md:z-10 md:-mx-4 md:bg-white/90 md:px-4 md:backdrop-blur md:dark:bg-slate-950/90 lg:-mx-8 lg:px-8"
-        style={{ borderTop: `4px solid ${event.header_color || '#1a3c5e'}` }}
+        data-event-header
+        className="relative -mx-4 -mt-6 border-t-4 bg-white bg-[image:linear-gradient(100deg,var(--tone-soft),transparent_60%)] px-4 py-3 dark:bg-slate-900 dark:bg-[image:linear-gradient(100deg,var(--tone-soft-dark),transparent_60%)] md:sticky md:top-16 md:z-10 lg:-mx-8 lg:px-8"
+        style={{ ...toneVars(event.header_color), borderTopColor: toneOf(event.header_color).solid } as CSSProperties}
       >
-        <div className="mx-auto grid max-w-7xl grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 lg:flex lg:flex-wrap">
-          <Link to={isArchived ? '/archive' : '/events'} className="no-print">
-            <Button variant="ghost" size="sm" className="min-h-10 md:min-h-0" aria-label={t('common.back')}><ArrowLeft className="h-4 w-4" /></Button>
-          </Link>
+        <div className="mx-auto grid max-w-7xl grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-2 sm:gap-x-4 lg:flex lg:flex-wrap">
+          <LinkButton to={isArchived ? '/archive' : '/events'} variant="ghost" size="sm" className="no-print min-h-10 md:min-h-0" aria-label={t('common.back')}><ArrowLeft className="h-4 w-4" /></LinkButton>
+          <DateTile day={eventCoversDay(event, today) ? today : event.event_date} size="sm" className="max-lg:hidden lg:self-center" />
           <div className="contents lg:block lg:min-w-0 lg:flex-1">
-            <h1 title={event.name} className="min-w-0 line-clamp-2 break-words text-lg font-bold text-navy-800 dark:text-white sm:text-xl md:line-clamp-1">{event.name}</h1>
-            <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+              <h1 title={event.name} className="min-w-0 line-clamp-2 break-words text-lg font-bold text-navy-800 dark:text-white sm:text-xl md:line-clamp-1">{event.name}</h1>
+              <span className="flex flex-wrap items-center gap-1.5">
+                <DistanceChip event={event} today={today} />
+                <CampusBadge campus={event.campus} />
+                <EventStatusBadge status={event.status} />
+              </span>
+            </div>
+            <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-300 lg:mt-1">
               <span className="inline-flex min-w-0 max-w-full items-center gap-1 [&>svg]:shrink-0">
                 <CalendarDays className="h-3.5 w-3.5" /> {formatDateRange(event.event_date, event.end_date, lang)}
               </span>
@@ -442,25 +456,26 @@ export function EventDetailPage() {
                   {event.event_finish && <> - {formatTime(event.event_finish, lang)}</>}
                 </span>
               )}
-              <Badge className="bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                {t(`categories.${event.category}` as never)}
-              </Badge>
-              <span className="lg:hidden"><EventStatusBadge status={event.status} /></span>
+              <span>{t(`categories.${event.category}` as never)}</span>
+              {jobs.total > 0 && (jobs.done === jobs.total ? (
+                <span key="all" className="inline-flex animate-tick-pop items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                  <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" /> {t('events.allJobsDone')}
+                </span>
+              ) : (
+                <span key="some" className="inline-flex items-center gap-1 font-bold tabular-nums text-slate-700 dark:text-slate-200">
+                  <ListChecks aria-hidden="true" className="h-3.5 w-3.5" /> {jobsLabel}
+                </span>
+              ))}
             </div>
             {/* Who to ask, right under the name of the thing being asked about */}
-            <EventContacts contacts={event.contacts} className="col-span-2 min-w-0 lg:mt-1.5" />
-          </div>
-          <div className="hidden items-center gap-1.5 lg:flex">
-            <EventStatusBadge status={event.status} />
+            <EventContacts contacts={event.contacts} compact className="col-span-2 min-w-0 lg:mt-1.5" />
           </div>
           {isEventsTeam && (
-            <div className="no-print col-span-2 flex min-w-0 flex-wrap items-center gap-1.5 [&_button]:min-h-10 lg:[&_button]:min-h-0">
+            <div className="no-print col-span-2 flex min-w-0 flex-wrap items-center gap-1.5 [&_a]:min-h-10 [&_button]:min-h-10 lg:[&_a]:min-h-0 lg:[&_button]:min-h-0">
               <Button variant="gold" size="sm" onClick={() => { setNotifyDeptIds(null); setNotifyOpen(true); }}>
                 <Bell className="h-4 w-4" /> <span>{t('events.notify')}</span>
               </Button>
-              <Link to={`/events/${event.id}/edit`}>
-                <Button variant="outline" size="sm"><Pencil className="h-4 w-4" /> <span>{t('common.edit')}</span></Button>
-              </Link>
+              <LinkButton to={`/events/${event.id}/edit`} variant="outline" size="sm"><Pencil className="h-4 w-4" /> <span>{t('common.edit')}</span></LinkButton>
               <Button variant="outline" size="sm" onClick={() => setTemplateOpen(true)} title={t('events.saveAsTemplate')}>
                 <LayoutTemplate className="h-4 w-4" />
               </Button>
@@ -488,6 +503,8 @@ export function EventDetailPage() {
             </div>
           )}
         </div>
+        {/* How far the whole event is, along the header's lower edge */}
+        <ProgressBar size="line" value={jobs.done} max={jobs.total} color={event.header_color} label={jobsLabel} className="absolute inset-x-0 bottom-0" />
       </div>
 
       {isArchived && (
@@ -507,24 +524,48 @@ export function EventDetailPage() {
             </Button>
           </div>
         )}
-        <div className="flex w-full min-w-0 rounded-xl border border-slate-200 bg-white p-1 sm:w-auto dark:border-slate-700 dark:bg-slate-900">
-          {viewModeButton('grid', <Table2 className="h-3.5 w-3.5" />, t('events.viewModeGrid'))}
-          {viewModeButton('overview', <LayoutGrid className="h-3.5 w-3.5" />, t('events.viewModeOverview'))}
-          {viewModeButton('department', <Eye className="h-3.5 w-3.5" />, t('events.viewModeDepartment'))}
-        </div>
-        {effectiveView === 'department' && (
-          <select
-            value={selectedDeptId || profile?.department_id || sortedDepartments[0]?.id || ''}
-            onChange={(e) => setSelectedDeptId(e.target.value)}
-            aria-label={t('common.department')}
-            className="w-full min-w-0 max-w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm sm:w-auto dark:border-slate-700 dark:bg-slate-900"
-          >
-            {sortedDepartments.map((d) => (
-              <option key={d.id} value={d.id}>{deptName(d)}</option>
-            ))}
-          </select>
-        )}
+        <Segmented<ViewMode>
+          label={t('events.viewMode')}
+          value={effectiveView}
+          onChange={changeView}
+          size="sm"
+          stretch="phone"
+          iconsFrom="sm"
+          options={[
+            { value: 'grid', label: t('events.viewModeGrid'), icon: Table2 },
+            { value: 'overview', label: t('events.viewModeOverview'), shortLabel: t('events.viewShortOverview'), icon: LayoutGrid },
+            { value: 'department', label: t('events.viewModeDepartment'), shortLabel: t('events.viewShortDepartment'), icon: Eye }
+          ]}
+        />
       </div>
+
+      {/* One department at a time: one tap each, in the department's own colour */}
+      {effectiveView === 'department' && (
+        <div role="group" aria-label={t('common.department')} className="flex animate-page-in flex-wrap gap-2">
+          {sortedDepartments.map((dept) => {
+            const Icon = departmentIcon(dept.icon);
+            const active = visibleDepartments[0]?.id === dept.id;
+            const count = jobCount(event.event_tasks.filter((task) => task.department_id === dept.id));
+            return (
+              <button
+                key={dept.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSelectedDeptId(dept.id)}
+                style={active ? { backgroundColor: dept.color, color: readableTextColor(dept.color) } : (toneVars(dept.color) as CSSProperties)}
+                className={cn(
+                  'inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-bold transition-[background-color,color,transform] duration-200 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 focus-visible:ring-offset-2 dark:focus-visible:ring-gold-400 dark:focus-visible:ring-offset-slate-950',
+                  active ? 'shadow-sm' : TONE_CHIP
+                )}
+              >
+                <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                {deptName(dept)}
+                <span className="text-xs tabular-nums opacity-80">{count.done}/{count.total}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {isEventsTeam && <EventCheckStrip key={event.id} event={event} departments={sortedDepartments} />}
 
@@ -606,7 +647,7 @@ export function EventDetailPage() {
               />
             </div>
           ))}
-          <p className="basis-full text-xs text-slate-400">{t('sessions.reorderHint')}</p>
+          <p className="basis-full text-xs text-slate-500 dark:text-slate-400">{t('sessions.reorderHint')}</p>
         </div>
       )}
 
@@ -616,15 +657,15 @@ export function EventDetailPage() {
           aria-expanded={showDetails}
           aria-controls="event-details"
           onClick={() => setDetailsOpen(!showDetails)}
-          className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left dark:border-slate-700 dark:bg-slate-900"
+          className="flex w-full items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 text-left shadow-card transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800/60 dark:focus-visible:ring-gold-400"
         >
-          <ChevronDown className={cn('h-4 w-4 shrink-0 transition-transform', showDetails && 'rotate-180')} />
+          <ChevronDown className={cn('h-4 w-4 shrink-0 transition-transform duration-200', showDetails && 'rotate-180')} />
           <span className="shrink-0 font-bold text-navy-800 dark:text-white">{lang === 'th' ? 'รายละเอียดกิจกรรม' : 'Event details'}</span>
           <span className="min-w-0 truncate text-xs text-slate-500 dark:text-slate-400">
             {[formatDateRange(event.event_date, event.end_date, lang), event.location, `${attachments?.length ?? 0} ${t('common.attachments')}`].filter(Boolean).join(' · ')}
           </span>
         </button>
-        <div id="event-details" hidden={!showDetails} className="space-y-5">
+        <div id="event-details" hidden={!showDetails} className="animate-page-in space-y-5">
           {/* Timeline */}
           <Card>
             <CardHeader><CardTitle>{t('events.timeline')}</CardTitle></CardHeader>
@@ -639,13 +680,13 @@ export function EventDetailPage() {
               <CardBody className="space-y-4">
                 {!isRichTextEmpty(event.description) && (
                   <section>
-                    <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">{t('events.descriptionLabel')}</h4>
+                    <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{t('events.descriptionLabel')}</h4>
                     <RichTextViewer html={event.description} />
                   </section>
                 )}
                 {!isRichTextEmpty(event.additional_notes) && (
                   <section>
-                    <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">{t('events.additionalNotes')}</h4>
+                    <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{t('events.additionalNotes')}</h4>
                     <RichTextViewer html={event.additional_notes} />
                   </section>
                 )}

@@ -40,8 +40,15 @@ test('board alert counts come from the raw feed and are passed to the shell', ()
 test('display shell has an accessible requests tab badge and distinct department badges', () => {
   const shell = source('components/display/DisplayShell.tsx');
   assert.match(shell, /activeRequestTotal\(requestCounts, selectedDepartmentId\)/);
-  assert.match(shell, /key === 'requests' && requestCount > 0 && <span aria-hidden className="[^"]*bg-amber-100/);
-  assert.match(shell, /aria-label=\{key === 'requests' && requestCount > 0/);
+  // The tab: only a count that is not zero, marked as waiting for an answer, and said in words
+  const tab = shell.split("value: 'requests',")[1].split(']}')[0];
+  assert.match(tab, /count: requestCount > 0 \? requestCount : undefined/);
+  assert.match(tab, /alert: true/);
+  assert.match(tab, /ariaLabel: requestCount > 0 \? `[^`]*requestLabel\(requestCount\)/);
+  // How such a count is drawn: amber. The button's own label is read out instead of what is inside it.
+  const badge = source('components/ui/Segmented.tsx').split('option.count !== undefined')[1].split('{option.count}')[0];
+  assert.match(badge, /option\.alert\s*\? 'bg-amber-100 /);
+  assert.match(source('components/ui/Segmented.tsx'), /aria-label=\{option\.ariaLabel/);
   assert.match(shell, /requestBadge\(requestCounts\[dept\.id\] \?\? 0, active\)/);
 });
 

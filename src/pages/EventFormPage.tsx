@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Controller, useForm, type Path } from 'react-hook-form';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { useEvent, useEventMutations, useEvents } from '../hooks/useEvents';
@@ -10,17 +10,23 @@ import { useAuth } from '../contexts/AuthContext';
 import { useCampus } from '../contexts/CampusContext';
 import { useLanguage } from '../i18n';
 import { useToast } from '../components/ui/Toast';
-import { Button } from '../components/ui/Button';
+import { Button, LinkButton } from '../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../components/ui/Card';
 import { Input, Select } from '../components/ui/Input';
-import { RichTextEditor } from '../components/editor/RichTextEditor';
-import { Spinner } from '../components/ui/Spinner';
+import { RichTextEditor } from '../components/editor/LazyRichTextEditor';
+import { PageSkeleton } from '../components/ui/Skeleton';
 import { cleanContacts, EventContactsField } from '../components/events/EventContactsField';
 import { CAMPUSES, CAMPUS_NAMES, EVENT_CATEGORIES, EVENT_STATUSES } from '../lib/constants';
 import { combineDateTime, extractDate, extractTime, formatDate } from '../lib/utils';
 import { sessionDaysForNewEvent, storedEndDate } from '../lib/eventDays';
 import { supabase } from '../lib/supabase';
 import type { Attachment, Campus, EventContact, EventStatus, EventWithTasks } from '../types';
+
+/** The day a new event was started from, when that was a day on the calendar (?date=2026-12-24) */
+function useStartingDay(): string {
+  const day = useSearchParams()[0].get('date') ?? '';
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(day)) ? day : '';
+}
 
 function PastEventCard() {
   const { t, lang } = useLanguage();
@@ -32,7 +38,7 @@ function PastEventCard() {
   const departments = useDepartments();
   const { createEventFromTemplate } = useTemplateMutations();
   const [sourceId, setSourceId] = useState('');
-  const [eventDate, setEventDate] = useState('');
+  const [eventDate, setEventDate] = useState(useStartingDay());
   const [creating, setCreating] = useState(false);
   const text = (th: string, en: string) => lang === 'th' ? th : en;
 
@@ -112,7 +118,7 @@ function PastEventCard() {
             <Button type="submit" loading={creating} disabled={!sourceId || !eventDate || !profile || !departments.data || events.isError || departments.isError}>
               {text('สร้างจากกิจกรรมนี้', 'Create from this event')}
             </Button>
-            <Link to="/templates" className="rounded text-sm font-medium text-navy-700 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:text-gold-300">{text('หรือใช้เทมเพลต', 'or use a template')}</Link>
+            <Link to="/templates" className="relative rounded text-sm before:absolute before:-inset-x-2 before:-inset-y-2.5 before:content-[''] font-medium text-navy-700 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:text-gold-300">{text('หรือใช้เทมเพลต', 'or use a template')}</Link>
           </div>
         </form>
       </CardBody>
@@ -176,13 +182,14 @@ export function EventFormPage() {
   const { data: existing, isLoading } = useEvent(id);
   const { createEvent, updateEvent } = useEventMutations();
   const queryClient = useQueryClient();
+  const startingDay = useStartingDay();
 
   const { register, handleSubmit, control, reset, formState, watch } = useForm<EventFormValues>({
     defaultValues: {
       name: '',
       category: 'general',
       campus: campusFilter ?? 'HSC',
-      event_date: '',
+      event_date: startingDay,
       end_date: '',
       location: '',
       schedule: emptySchedule(),
@@ -302,7 +309,7 @@ export function EventFormPage() {
 
   const startDate = watch('event_date');
 
-  if (isEdit && isLoading) return <Spinner />;
+  if (isEdit && isLoading) return <PageSkeleton />;
 
   const rteSection = (name: 'description' | 'additional_notes' | 'internal_notes', label: string, hint?: string) => (
     <Controller
@@ -313,7 +320,7 @@ export function EventFormPage() {
           <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
             {label}
           </label>
-          {hint && <p className="text-xs text-slate-400">{hint}</p>}
+          {hint && <p className="text-xs text-slate-500 dark:text-slate-400">{hint}</p>}
           <RichTextEditor value={field.value} onChange={field.onChange} />
         </div>
       )}
@@ -321,11 +328,9 @@ export function EventFormPage() {
   );
 
   return (
-    <div className="animate-fade-in mx-auto max-w-4xl space-y-6">
+    <div className="animate-page-in mx-auto max-w-4xl space-y-6">
       <div className="flex items-center gap-3">
-        <Link to={isEdit && id ? `/events/${id}` : '/events'}>
-          <Button variant="ghost" size="sm"><ArrowLeft className="h-4 w-4" /> {t('common.back')}</Button>
-        </Link>
+        <LinkButton to={isEdit && id ? `/events/${id}` : '/events'} variant="ghost" size="sm"><ArrowLeft className="h-4 w-4" /> {t('common.back')}</LinkButton>
         <h1 className="text-2xl font-extrabold tracking-tight text-navy-800 dark:text-white lg:text-3xl">
           {isEdit ? t('events.editEvent') : t('events.newEvent')}
         </h1>
@@ -385,7 +390,7 @@ export function EventFormPage() {
                 </label>
                 <input type="color" {...register('header_text_color')} className="h-10 w-full cursor-pointer rounded-xl border border-slate-300 bg-white p-1 dark:border-slate-700 dark:bg-slate-900" />
               </div>
-              <p className="col-span-2 -mt-2 text-xs text-slate-400">{t('events.headerColorsHint')}</p>
+              <p className="col-span-2 -mt-2 text-xs text-slate-500 dark:text-slate-400">{t('events.headerColorsHint')}</p>
             </div>
           </CardBody>
         </Card>
@@ -393,7 +398,7 @@ export function EventFormPage() {
         <Card>
           <CardHeader><CardTitle>{t('events.schedule')}</CardTitle></CardHeader>
           <CardBody>
-            <p className="mb-4 text-xs text-slate-400">{t('events.scheduleDateHint')}</p>
+            <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">{t('events.scheduleDateHint')}</p>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {SCHEDULE_FIELDS.map((field) => (
                 <div key={field.name} className="space-y-1.5 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
@@ -453,9 +458,7 @@ export function EventFormPage() {
         </Card>
 
         <div className="flex justify-end gap-3 pb-8">
-          <Link to={isEdit && id ? `/events/${id}` : '/events'}>
-            <Button variant="outline" type="button">{t('common.cancel')}</Button>
-          </Link>
+          <LinkButton to={isEdit && id ? `/events/${id}` : '/events'} variant="outline">{t('common.cancel')}</LinkButton>
           <Button type="submit" loading={createEvent.isPending || updateEvent.isPending}>
             {t('common.save')}
           </Button>

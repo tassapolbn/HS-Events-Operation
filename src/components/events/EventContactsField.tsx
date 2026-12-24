@@ -82,13 +82,13 @@ export function EventContactsField({
               href="/contacts"
               target="_blank"
               rel="noopener"
-              className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-navy-600 hover:underline dark:text-gold-400"
+              className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-navy-600 hover:underline dark:text-gold-400 [@media(pointer:coarse)]:min-h-10"
             >
               {t('contacts.manage')} <ExternalLink className="h-3 w-3" />
             </a>
           </div>
           {savedList.length === 0 ? (
-            <p className="px-3 py-3 text-xs text-slate-400">{t('contacts.pickEmpty')}</p>
+            <p className="px-3 py-3 text-xs text-slate-500 dark:text-slate-400">{t('contacts.pickEmpty')}</p>
           ) : (
             <>
               <div className="relative px-3 pt-2">
@@ -103,7 +103,7 @@ export function EventContactsField({
                 />
               </div>
               <ul className="max-h-56 overflow-y-auto p-1.5">
-                {shown.length === 0 && <li className="px-2 py-2 text-xs text-slate-400">{t('common.noResults')}</li>}
+                {shown.length === 0 && <li className="px-2 py-2 text-xs text-slate-500 dark:text-slate-400">{t('common.noResults')}</li>}
                 {shown.map((item) => {
                   const picked = isPicked(contacts, item);
                   const blocked = !picked && full;
@@ -146,7 +146,7 @@ export function EventContactsField({
       )}
 
       {contacts.length === 0 && (
-        <p className="rounded-xl border border-dashed border-slate-300 px-3.5 py-4 text-center text-sm text-slate-400 dark:border-slate-700">
+        <p className="rounded-xl border border-dashed border-slate-300 px-3.5 py-4 text-center text-sm text-slate-500 dark:text-slate-400 dark:border-slate-700">
           {t('events.contactsEmpty')}
         </p>
       )}
@@ -172,7 +172,7 @@ export function EventContactsField({
                   type="button"
                   onClick={() => void saveForNextTime(index)}
                   disabled={savingIndex !== null}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 transition-colors hover:border-navy-400 hover:text-navy-700 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 dark:hover:text-gold-300"
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-1.5 py-0.5 text-[11px] [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:px-2.5 font-semibold text-slate-600 transition-colors hover:border-navy-400 hover:text-navy-700 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 dark:hover:text-gold-300"
                 >
                   <BookUser className="h-3 w-3" /> {savingIndex === index ? t('common.saving') : t('contacts.saveForNextTime')}
                 </button>
@@ -181,7 +181,7 @@ export function EventContactsField({
             <button
               type="button"
               onClick={() => onChange(contacts.filter((_, position) => position !== index))}
-              className="ml-auto rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-100 hover:text-red-600 dark:hover:bg-red-950/50"
+              className="ml-auto rounded-lg p-1.5 text-slate-500 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:text-slate-400 dark:focus-visible:ring-gold-400 [@media(pointer:coarse)]:p-3 hover:bg-red-100 hover:text-red-600 dark:hover:bg-red-950/50"
               title={t('events.contactRemove')}
               aria-label={`${t('events.contactRemove')} ${index + 1}`}
             >

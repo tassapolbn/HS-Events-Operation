@@ -3,7 +3,7 @@ import { Controller, useForm } from 'react-hook-form';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { Input, Select } from '../ui/Input';
-import { RichTextEditor } from '../editor/RichTextEditor';
+import { RichTextEditor } from '../editor/LazyRichTextEditor';
 import { AttachmentSection } from '../attachments/AttachmentSection';
 import { useLanguage } from '../../i18n';
 import { useTaskMutations } from '../../hooks/useTasks';
@@ -208,7 +208,7 @@ export function TaskFormModal({ open, onClose, eventId, eventDate, departments, 
           <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
             {t('tasks.photos')}
           </label>
-          <p className="text-xs text-slate-400">{task ? t('tasks.photosHint') : t('tasks.photosAfterSave')}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{task ? t('tasks.photosHint') : t('tasks.photosAfterSave')}</p>
           {task && <AttachmentSection entityType="event_task" entityId={task.id} canManage compact />}
         </div>
 
@@ -217,7 +217,7 @@ export function TaskFormModal({ open, onClose, eventId, eventDate, departments, 
           <label className="block text-xs font-semibold uppercase tracking-wide text-gold-700 dark:text-gold-400">
             {t('events.additionalNotes')}
           </label>
-          <p className="text-xs text-slate-400">{t('tasks.eventNotesHint')}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{t('tasks.eventNotesHint')}</p>
           <RichTextEditor value={notesDraft} onChange={setNotesDraft} />
         </div>
       </form>

@@ -8,12 +8,16 @@ import { useDepartments } from '../hooks/useDepartments';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../i18n';
 import { useToast } from '../components/ui/Toast';
+import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../components/ui/Card';
+import { IconButton } from '../components/ui/IconButton';
+import { LoadProblem } from '../components/ui/LoadProblem';
+import { SearchField } from '../components/ui/SearchField';
+import { PageSkeleton } from '../components/ui/Skeleton';
 import { Modal } from '../components/ui/Modal';
 import { Input, Select } from '../components/ui/Input';
 import { Badge } from '../components/ui/Badge';
-import { Spinner } from '../components/ui/Spinner';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { cn, formatDate } from '../lib/utils';
 import type { UserRole } from '../types';
@@ -42,7 +46,7 @@ export function UsersPage() {
   const { toast } = useToast();
   const { profile } = useAuth();
   const th = lang === 'th';
-  const { data: users, isLoading, error } = useUsers();
+  const { data: users, isLoading, error, refetch } = useUsers();
   const { data: departments } = useDepartments();
   const { createUser, updateProfile, setPassword, setActive, deleteUser, sendResetLink } = useUserMutations();
 
@@ -127,58 +131,47 @@ export function UsersPage() {
     }
   };
 
-  if (isLoading) return <Spinner className="py-16" />;
-  if (error) {
-    return (
-      <Card>
-        <CardBody>
-          <p className="text-sm text-red-600">{(error as Error).message}</p>
-        </CardBody>
-      </Card>
-    );
-  }
+  if (isLoading) return <PageSkeleton />;
+  // An admin also sees what the server said
+  if (!users) return <LoadProblem onRetry={refetch} detail={(error as Error | null)?.message} />;
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="mr-auto">
-          <h1 className="text-2xl font-bold text-navy-800 dark:text-white">{t('users.title')}</h1>
+    <div className="animate-page-in space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-extrabold tracking-tight text-navy-800 dark:text-white lg:text-3xl">{t('users.title')}</h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{t('users.subtitle')}</p>
         </div>
-        <Button onClick={() => { setDraft(emptyDraft()); setAddOpen(true); }}>
+        <Button variant="gold" onClick={() => { setDraft(emptyDraft()); setAddOpen(true); }}>
           <UserPlus className="h-4 w-4" /> {t('users.add')}
         </Button>
       </div>
 
       <Card>
-        <CardHeader>
-          <CardTitle>{visible.length} {t('users.accounts')}</CardTitle>
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder={t('users.search')}
-            aria-label={t('users.search')}
-            className="w-56 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
-          />
+        <CardHeader className="flex-wrap">
+          <CardTitle className="whitespace-nowrap tabular-nums">{visible.length} {t('users.accounts')}</CardTitle>
+          <SearchField label={t('users.search')} value={search} onChange={setSearch} className="w-full sm:w-72" />
         </CardHeader>
-        <CardBody className="p-0">
+        <CardBody className="!p-0">
           <ul className="divide-y divide-slate-100 dark:divide-slate-800">
             {visible.map((item) => {
               const isMe = item.id === profile?.id;
               return (
                 <li
                   key={item.id}
-                  className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5', !item.is_active && 'opacity-60')}
+                  // A block on a phone; the buttons move beside the name on a tablet; one line on a wide screen
+                  className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-3 px-4 py-4 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/30 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-5 xl:flex xl:py-3"
                 >
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100">
+                  <Avatar name={item.full_name || item.username || item.email} className={item.is_active ? undefined : 'opacity-50 grayscale'} />
+                  <div className={cn('min-w-0 xl:flex-1', !item.is_active && 'opacity-70')}>
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-bold text-slate-800 dark:text-slate-100">
                       {item.full_name || item.username || item.email}
-                      {isMe && <Badge className="bg-navy-100 text-navy-700">{t('users.you')}</Badge>}
-                      {!item.is_active && <Badge className="bg-red-100 text-red-700">{t('users.closed')}</Badge>}
+                      {isMe && <Badge className="bg-navy-100 text-navy-700 dark:bg-navy-800 dark:text-navy-100">{t('users.you')}</Badge>}
+                      {!item.is_active && <Badge className="bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300">{t('users.closed')}</Badge>}
                     </p>
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
                       {item.username && <span className="font-mono font-semibold">{item.username}</span>}
-                      <span>{item.email}</span>
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{item.email}</span>
                       <span>
                         {item.last_sign_in_at
                           ? `${t('users.lastSignIn')} ${formatDate(item.last_sign_in_at, lang, 'd MMM yyyy')}`
@@ -187,89 +180,62 @@ export function UsersPage() {
                     </p>
                   </div>
 
-                  <Select
-                    aria-label={t('users.role')}
-                    value={item.role}
-                    disabled={isMe}
-                    onChange={(event) => void updateProfile.mutateAsync({ id: item.id, role: event.target.value as UserRole })}
-                    className="w-44"
-                  >
-                    {ROLES.map((role) => (
-                      <option key={role} value={role}>{roleLabel(role)}</option>
-                    ))}
-                  </Select>
-
-                  <Select
-                    aria-label={t('common.department')}
-                    value={item.department_id ?? ''}
-                    onChange={(event) => void updateProfile.mutateAsync({ id: item.id, department_id: event.target.value || null })}
-                    className="w-44"
-                  >
-                    <option value="">{t('users.noDepartment')}</option>
-                    {departmentList.map((dept) => (
-                      <option key={dept.id} value={dept.id}>{deptName(dept)}</option>
-                    ))}
-                  </Select>
-
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => { setPasswordFor(item); setNewPassword(''); }}
-                      title={t('users.setPassword')}
-                      aria-label={t('users.setPassword')}
-                      className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-navy-700 dark:hover:bg-slate-800 dark:hover:text-gold-300"
+                  <div className="col-span-2 grid grid-cols-2 gap-2 sm:col-start-2 sm:row-start-2 xl:w-[23rem] xl:shrink-0">
+                    <Select
+                      aria-label={t('users.role')}
+                      value={item.role}
+                      disabled={isMe}
+                      onChange={(event) => void updateProfile.mutateAsync({ id: item.id, role: event.target.value as UserRole })}
+                      className="min-w-0"
                     >
-                      <KeyRound className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
+                      {ROLES.map((role) => (
+                        <option key={role} value={role}>{roleLabel(role)}</option>
+                      ))}
+                    </Select>
+
+                    <Select
+                      aria-label={t('common.department')}
+                      value={item.department_id ?? ''}
+                      onChange={(event) => void updateProfile.mutateAsync({ id: item.id, department_id: event.target.value || null })}
+                      className="min-w-0"
+                    >
+                      <option value="">{t('users.noDepartment')}</option>
+                      {departmentList.map((dept) => (
+                        <option key={dept.id} value={dept.id}>{deptName(dept)}</option>
+                      ))}
+                    </Select>
+                  </div>
+
+                  <div className="col-span-2 -my-1 flex items-center justify-end gap-1 sm:col-span-1 sm:col-start-3 sm:row-start-1 sm:my-0">
+                    <IconButton icon={KeyRound} label={t('users.setPassword')} onClick={() => { setPasswordFor(item); setNewPassword(''); }} />
+                    <IconButton
+                      icon={Mail}
+                      label={t('users.sendReset')}
                       onClick={async () => {
                         await sendResetLink.mutateAsync(item.username || item.email);
                         toast(t('users.resetSent'));
                       }}
-                      title={t('users.sendReset')}
-                      aria-label={t('users.sendReset')}
-                      className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-navy-700 dark:hover:bg-slate-800 dark:hover:text-gold-300"
-                    >
-                      <Mail className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
+                    />
+                    <IconButton
+                      icon={item.is_active ? UserRoundX : UserRoundCheck}
+                      tone={item.is_active ? 'warn' : 'good'}
+                      label={item.is_active ? t('users.close') : t('users.reopen')}
                       disabled={isMe}
                       onClick={() => void toggleActive(item)}
-                      title={item.is_active ? t('users.close') : t('users.reopen')}
-                      aria-label={item.is_active ? t('users.close') : t('users.reopen')}
-                      className={cn(
-                        'rounded-lg p-2 disabled:cursor-not-allowed disabled:opacity-30',
-                        item.is_active
-                          ? 'text-slate-400 hover:bg-amber-100 hover:text-amber-700'
-                          : 'text-emerald-600 hover:bg-emerald-100'
-                      )}
-                    >
-                      {item.is_active ? <UserRoundX className="h-4 w-4" /> : <UserRoundCheck className="h-4 w-4" />}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isMe}
-                      onClick={() => setDeleting(item)}
-                      title={t('users.delete')}
-                      aria-label={t('users.delete')}
-                      className="rounded-lg p-2 text-slate-400 hover:bg-red-100 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-30 dark:hover:bg-red-950/50"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    />
+                    <IconButton icon={Trash2} tone="danger" label={t('users.delete')} disabled={isMe} onClick={() => setDeleting(item)} />
                   </div>
                 </li>
               );
             })}
           </ul>
           {visible.length === 0 && (
-            <p className="px-4 py-10 text-center text-sm italic text-slate-400">{t('users.none')}</p>
+            <p className="px-4 py-10 text-center text-sm text-slate-500 dark:text-slate-400">{t('users.none')}</p>
           )}
         </CardBody>
       </Card>
 
-      <p className="flex items-start gap-2 rounded-xl bg-slate-100 px-3.5 py-3 text-xs leading-relaxed text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+      <p className="flex items-start gap-2 rounded-xl bg-slate-100 px-3.5 py-3 text-xs leading-relaxed text-slate-600 dark:bg-slate-800 dark:text-slate-300">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" /> {t('users.closeVsDelete')}
       </p>
 
@@ -288,7 +254,7 @@ export function UsersPage() {
           </>
         }
       >
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input
             label={t('users.fullName')}
             required

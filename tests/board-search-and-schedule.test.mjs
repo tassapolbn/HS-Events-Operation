@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { boardMatches, searchEvents, searchRequests } from '../src/lib/boardSearch.ts';
-import { bangkokInput, fromBangkokInput, scheduleLabel, requestDeadline, deadlineBeforeWork } from '../src/lib/requestSchedule.ts';
+import { bangkokInput, fromBangkokInput, scheduleLabel, scheduleRange, requestDeadline, deadlineBeforeWork } from '../src/lib/requestSchedule.ts';
 
 const departments = [{ id: 'hk', code: 'HK', name_en: 'Housekeeping', name_th: 'แม่บ้าน' }, { id: 'it', code: 'IT', name_en: 'ICT', name_th: 'ไอที' }];
 const events = [{ id: 'event', name: 'Open Day', location: 'Sports hall', sessions: [{ id: 'am', title: 'Morning', location: 'Foyer', note: 'Keep exit clear' }, { id: 'pm', title: 'Afternoon', location: 'Studio' }], tasks: [{ id: 'chairs', session_id: 'am', title: 'Arrange chairs', description: '<p>Blue seats</p>', department_id: 'hk', assigned_staff: 'Somchai' }, { id: 'sound', session_id: 'pm', title: 'Check microphone', department_id: 'it', assigned_staff: 'Pat' }] }];
@@ -46,4 +46,18 @@ test('deadlines before work starts are rejected, including previous days', () =>
   assert.equal(deadlineBeforeWork('2026-09-17T09:00', '2026-09-17', '09:00'), false);
   assert.equal(deadlineBeforeWork('2026-09-17T09:00', '2026-09-16', ''), true);
   assert.equal(deadlineBeforeWork('2026-09-17T09:00', '2026-09-17', ''), false);
+});
+
+test('a request says when the work runs, from its start to its deadline', () => {
+  const start = '2026-12-24T02:00:00Z'; // 09:00 at the school
+  assert.equal(scheduleRange(start, '2026-12-24T09:00:00Z', 'en'), '24 Dec 2026, 09:00 – 16:00');
+  assert.equal(scheduleRange(start, '2026-12-26T09:00:00Z', 'en'), '24 Dec 2026, 09:00 – 26 Dec 2026, 16:00');
+  // A deadline without a time, on the same day or later
+  assert.equal(scheduleRange(start, '2026-12-24', 'en'), '24 Dec 2026, 09:00');
+  assert.equal(scheduleRange(start, '2026-12-26', 'en'), '24 Dec 2026, 09:00 – 26 Dec 2026');
+  // Late evening at the school is still that day, although it is the next one in UTC
+  assert.equal(scheduleRange('2026-12-24T15:00:00Z', '2026-12-24T18:00:00Z', 'en'), '24 Dec 2026, 22:00 – 25 Dec 2026, 01:00');
+  assert.equal(scheduleRange(null, '2026-12-26', 'en'), '26 Dec 2026');
+  assert.equal(scheduleRange(start, null, 'en'), '24 Dec 2026, 09:00');
+  assert.equal(scheduleRange(null, null, 'en'), '');
 });

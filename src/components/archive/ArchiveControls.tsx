@@ -1,9 +1,8 @@
 import { useState, type MouseEvent } from 'react';
-import { Link } from 'react-router-dom';
 import { Archive, ArchiveRestore, FolderArchive } from 'lucide-react';
 import { useLanguage, type TKey } from '../../i18n';
 import { useToast } from '../ui/Toast';
-import { Button } from '../ui/Button';
+import { Button, LinkButton } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { cn, fillTemplate } from '../../lib/utils';
 import type { ArchiveReason } from '../../lib/archive';
@@ -58,7 +57,8 @@ export function ArchiveItemButton({ onArchive, disabled, label }: { onArchive: (
       title={label}
       aria-label={label}
       className={cn(
-        'inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 text-xs font-semibold text-slate-600 transition-colors',
+        'inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-2.5 text-xs font-semibold text-slate-600 transition-colors',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:focus-visible:ring-gold-400 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10',
         'hover:border-navy-400 hover:bg-navy-50 hover:text-navy-800 disabled:pointer-events-none disabled:opacity-50',
         'dark:border-slate-700 dark:text-slate-300 dark:hover:border-gold-500 dark:hover:bg-slate-800 dark:hover:text-gold-300'
       )}
@@ -157,9 +157,7 @@ export function ArchivedBanner({
         {t(kind === 'event' ? 'archive.eventBanner' : 'archive.requestBanner')}
       </p>
       <div className="flex items-center gap-2">
-        <Link to={`/archive?tab=${kind === 'event' ? 'events' : 'requests'}`}>
-          <Button variant="ghost" size="sm">{t('archive.openArchive')}</Button>
-        </Link>
+        <LinkButton to={`/archive?tab=${kind === 'event' ? 'events' : 'requests'}`} variant="ghost" size="sm">{t('archive.openArchive')}</LinkButton>
         {canRestore && (
           <Button variant="outline" size="sm" onClick={onRestore} loading={restoring}>
             <ArchiveRestore className="h-4 w-4" /> {t('archive.restore')}

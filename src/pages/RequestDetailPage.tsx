@@ -1,27 +1,33 @@
 import { useSendNotification } from '../hooks/useNotifications';
 import { scheduleLabel } from '../lib/requestSchedule';
-import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useState, type CSSProperties } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Bell, CalendarDays, Clock, MapPin, Pencil, Trash2, User, Ban, Archive } from 'lucide-react';
 import { useRequest, useRequestMutations } from '../hooks/useRequests';
 import { useArchiveMutations } from '../hooks/useArchive';
 import { useDepartments } from '../hooks/useDepartments';
+import { useNow } from '../hooks/useNow';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../i18n';
 import { useToast } from '../components/ui/Toast';
-import { Button } from '../components/ui/Button';
+import { Button, LinkButton } from '../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../components/ui/Card';
 import { PriorityBadge, TaskStatusBadge } from '../components/ui/Badge';
 import { Select } from '../components/ui/Input';
-import { Spinner } from '../components/ui/Spinner';
+import { CampusBadge } from '../components/ui/CampusBadge';
+import { LoadProblem } from '../components/ui/LoadProblem';
+import { PageSkeleton } from '../components/ui/Skeleton';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { RichTextViewer } from '../components/editor/RichTextViewer';
 import { NotifyModal } from '../components/events/NotifyModal';
 import { AuditHistory } from '../components/events/AuditHistory';
 import { AttachmentSection } from '../components/attachments/AttachmentSection';
 import { ArchivedBanner, useArchiveFeedback } from '../components/archive/ArchiveControls';
+import { DueChip } from '../components/requests/DueChip';
 import { departmentIcon, REQUEST_STATUSES } from '../lib/constants';
+import { toneVars } from '../lib/tone';
 import { requestArchiveReason } from '../lib/archive';
+import { isGone } from '../lib/loadState';
 import { isRichTextEmpty } from '../lib/utils';
 import type { TaskStatus } from '../types';
 
@@ -32,7 +38,7 @@ export function RequestDetailPage() {
   const { toast } = useToast();
   const { isEventsTeam, profile } = useAuth();
 
-  const { data: request, isLoading, error } = useRequest(id);
+  const { data: request, isLoading, error, refetch } = useRequest(id);
   const { data: departments } = useDepartments();
   const { updateRequest, deleteRequest } = useRequestMutations();
   const { archiveRequests, restoreRequests } = useArchiveMutations();
@@ -42,15 +48,11 @@ export function RequestDetailPage() {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [notifyOpen, setNotifyOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const now = useNow(60_000);
 
-  if (isLoading) return <Spinner />;
-  if (error || !request) {
-    return (
-      <div className="py-16 text-center">
-        <p className="text-slate-500">{t('errors.loadFailed')}</p>
-        <Link to="/requests" className="mt-3 inline-block"><Button variant="outline">{t('common.back')}</Button></Link>
-      </div>
-    );
+  if (isLoading) return <PageSkeleton />;
+  if (!request || isGone(error)) {
+    return <LoadProblem onRetry={refetch} gone={isGone(error)} back={<LinkButton to="/requests" variant="outline">{t('common.back')}</LinkButton>} />;
   }
 
   const dept = (departments ?? []).find((d) => d.id === request.department_id);
@@ -88,21 +90,17 @@ export function RequestDetailPage() {
   };
 
   return (
-    <div className="animate-fade-in mx-auto max-w-4xl space-y-5">
+    <div className="animate-page-in mx-auto max-w-4xl space-y-5">
       <div className="flex flex-wrap items-center gap-3">
-        <Link to={isArchived ? '/archive?tab=requests' : '/requests'}>
-          <Button variant="ghost" size="sm"><ArrowLeft className="h-4 w-4" /> {t('common.back')}</Button>
-        </Link>
+        <LinkButton to={isArchived ? '/archive?tab=requests' : '/requests'} variant="ghost" size="sm"><ArrowLeft className="h-4 w-4" /> {t('common.back')}</LinkButton>
         <div className="min-w-0 flex-1" />
         {isEventsTeam && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
             <Button variant="gold" size="sm" disabled={request.status === 'cancelled'} onClick={() => setNotifyOpen(true)}>
               <Bell className="h-4 w-4" /> {t('events.notify')}
             </Button>
-            {request.status !== 'cancelled' && <Button variant="outline" size="sm" className="text-red-700" onClick={() => setConfirmCancel(true)}><Ban className="h-4 w-4" />{lang === 'th' ? 'ยกเลิกงาน' : 'Cancel request'}</Button>}
-            <Link to={`/requests/${request.id}/edit`}>
-              <Button variant="outline" size="sm"><Pencil className="h-4 w-4" /> {t('common.edit')}</Button>
-            </Link>
+            {request.status !== 'cancelled' && <Button variant="outline" size="sm" className="!text-red-700 dark:!text-red-300" onClick={() => setConfirmCancel(true)}><Ban className="h-4 w-4" />{lang === 'th' ? 'ยกเลิกงาน' : 'Cancel request'}</Button>}
+            <LinkButton to={`/requests/${request.id}/edit`} variant="outline" size="sm"><Pencil className="h-4 w-4" /> {t('common.edit')}</LinkButton>
             {canArchive && (
               <Button
                 variant="outline"
@@ -120,6 +118,8 @@ export function RequestDetailPage() {
               size="sm"
               className="text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
               onClick={() => setConfirmDelete(true)}
+              aria-label={t('requests.deleteRequest')}
+              title={t('requests.deleteRequest')}
             >
               <Trash2 className="h-4 w-4" />
             </Button>
@@ -131,34 +131,38 @@ export function RequestDetailPage() {
         <ArchivedBanner kind="request" canRestore={isEventsTeam} restoring={restoreRequests.isPending} onRestore={handleRestore} />
       )}
 
-      {request.status === 'cancelled' && <div role="status" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">
+      {request.status === 'cancelled' && <div role="status" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-200">
         <p className="font-bold">{lang === 'th' ? 'งานนี้ถูกยกเลิกแล้ว ไม่ต้องดำเนินการต่อ' : 'This request is cancelled. No further work is required.'}</p>
         {isEventsTeam && <Button variant="outline" size="sm" className="mt-3" onClick={() => setConfirmCancel(true)}>{lang === 'th' ? 'ส่งแจ้งยกเลิกอีกครั้ง' : 'Resend cancellation notice'}</Button>}
       </div>}
-      <Card>
+      {/* The department's own colour leads, as an event's does on its page */}
+      <Card className="overflow-hidden" style={toneVars(dept?.color) as CSSProperties}>
+        <span aria-hidden="true" className="block h-1 bg-[color:var(--tone)]" />
         <CardBody className="space-y-4">
-          <div className="flex flex-wrap items-start gap-3">
+          <div className="flex items-start gap-3.5">
             {dept && (
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-white" style={{ backgroundColor: dept.color }}>
+              <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[color:var(--tone)] text-[color:var(--tone-on)] ring-1 ring-inset ring-black/5 dark:ring-white/10">
                 <Icon className="h-6 w-6" />
               </span>
             )}
             <div className="min-w-0 flex-1">
-              <h1 className="text-xl font-bold text-navy-800 dark:text-white">{request.title}</h1>
-              {dept && <p className="text-sm font-medium" style={{ color: dept.color }}>{deptName(dept)}</p>}
-            </div>
-            <div className="flex items-center gap-2">
-              <PriorityBadge priority={request.priority} />
-              <TaskStatusBadge status={request.status} />
+              <h1 className="text-xl font-extrabold leading-snug tracking-tight text-navy-800 dark:text-white sm:text-2xl">{request.title}</h1>
+              {dept && <p className="mt-0.5 text-sm font-semibold text-[color:var(--tone-ink)] dark:text-[color:var(--tone-ink-dark)]">{deptName(dept)}</p>}
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <DueChip request={request} now={now} />
+                <PriorityBadge priority={request.priority} />
+                <TaskStatusBadge status={request.status} />
+                <CampusBadge campus={request.campus} />
+              </div>
             </div>
           </div>
 
-          <div className="grid gap-3 rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-800/60 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-800/60 sm:grid-cols-2 lg:grid-cols-3">
             {(request.due_at || request.due_date) && (
               <div className="flex items-center gap-2">
                 <CalendarDays className="h-4 w-4 text-slate-400" />
                 <div>
-                  <p className="text-xs text-slate-400">{t('requests.dueDate')}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{t('requests.dueDate')}</p>
                   <p className="font-medium">{scheduleLabel(request.due_at || request.due_date, lang)}</p>
                 </div>
               </div>
@@ -167,7 +171,7 @@ export function RequestDetailPage() {
               <div className="flex items-center gap-2">
                 <MapPin className="h-4 w-4 text-slate-400" />
                 <div>
-                  <p className="text-xs text-slate-400">{t('common.location')}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{t('common.location')}</p>
                   <p className="font-medium">{request.location}</p>
                 </div>
               </div>
@@ -176,7 +180,7 @@ export function RequestDetailPage() {
               <div className="flex items-center gap-2">
                 <Clock className="h-4 w-4 text-slate-400" />
                 <div>
-                  <p className="text-xs text-slate-400">{t('requests.setupTime')}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{t('requests.setupTime')}</p>
                   <p className="font-medium">{scheduleLabel(request.setup_datetime, lang)}</p>
                 </div>
               </div>
@@ -185,7 +189,7 @@ export function RequestDetailPage() {
               <div className="flex items-center gap-2">
                 <Clock className="h-4 w-4 text-slate-400" />
                 <div>
-                  <p className="text-xs text-slate-400">{t('requests.teardownTime')}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{t('requests.teardownTime')}</p>
                   <p className="font-medium">{scheduleLabel(request.teardown_datetime, lang)}</p>
                 </div>
               </div>
@@ -194,24 +198,24 @@ export function RequestDetailPage() {
               <div className="flex items-center gap-2">
                 <User className="h-4 w-4 text-slate-400" />
                 <div>
-                  <p className="text-xs text-slate-400">{t('requests.headResponsible')}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{t('requests.headResponsible')}</p>
                   <p className="font-medium">{request.head_responsible}</p>
                 </div>
               </div>
             )}
             {request.reference && (
               <div>
-                <p className="text-xs text-slate-400">{t('requests.reference')}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{t('requests.reference')}</p>
                 <p className="font-medium">{request.reference}</p>
               </div>
             )}
           </div>
 
-          <p className="text-xs text-slate-500">{t('requests.requestDate')}: {scheduleLabel(request.created_at, lang)} · {lang === 'th' ? 'บันทึกอัตโนมัติ' : 'Recorded automatically'}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{t('requests.requestDate')}: {scheduleLabel(request.created_at, lang)} · {lang === 'th' ? 'บันทึกอัตโนมัติ' : 'Recorded automatically'}</p>
 
           {canUpdate && (
             <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-400">{t('myDept.updateStatus')}:</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">{t('myDept.updateStatus')}:</span>
               <Select value={request.status} onChange={(e) => changeStatus(e.target.value as TaskStatus)} className="w-44">
                 {REQUEST_STATUSES.filter(s => s !== 'cancelled' || isEventsTeam || request.status === 'cancelled').map((s) => <option key={s} value={s}>{t(`taskStatus.${s}`)}</option>)}
               </Select>
@@ -220,13 +224,13 @@ export function RequestDetailPage() {
 
           {!isRichTextEmpty(request.description) && (
             <section>
-              <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">{t('common.description')}</h4>
+              <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{t('common.description')}</h4>
               <RichTextViewer html={request.description} />
             </section>
           )}
           {!isRichTextEmpty(request.notes) && (
             <section>
-              <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">{t('common.notes')}</h4>
+              <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{t('common.notes')}</h4>
               <RichTextViewer html={request.notes} />
             </section>
           )}

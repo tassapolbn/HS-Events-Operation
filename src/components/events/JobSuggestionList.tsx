@@ -32,7 +32,7 @@ export function JobSuggestionList({
       aria-label={lang === 'th' ? 'งานที่แผนกนี้เคยได้รับ' : "This department's past jobs"}
       className="absolute left-0 top-full z-40 mt-0.5 max-h-60 min-w-full max-w-[28rem] overflow-auto rounded-b-lg border border-slate-200 bg-white py-1 text-left shadow-xl dark:border-slate-700 dark:bg-slate-900"
     >
-      <li role="presentation" className="px-3 pb-1 pt-0.5 text-[11px] font-semibold text-slate-400">
+      <li role="presentation" className="px-3 pb-1 pt-0.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
         {lang === 'th' ? '↓ เลือกงานที่เคยลง · Enter ใช้' : '↓ pick a past job · Enter to use'}
       </li>
       {suggestions.map((title, index) => (

@@ -5,6 +5,10 @@
 html {
   scroll-behavior: smooth;
 }
+/* Date pickers, drop-downs and scroll bars go dark with the page */
+html.dark {
+  color-scheme: dark;
+}
 
 body {
   @apply bg-slate-50 text-slate-800 antialiased dark:bg-slate-950 dark:text-slate-100;
@@ -29,6 +33,18 @@ html[lang='th'] body {
 }
 *::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* One line that can be swiped sideways, fading out where it goes on */
+@layer utilities {
+  .swipe-line {
+    scrollbar-width: none;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  }
+  .swipe-line::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 /* Rendered rich text and TipTap editor content */
@@ -70,28 +86,26 @@ html[lang='th'] body {
   }
 }
 
-/* Ambient drift: gentle spatial depth behind the sign in screen */
-@keyframes orb-drift {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(0, -18px, 0) scale(1.06);
-  }
-}
-.orb-drift {
-  animation: orb-drift 16s ease-in-out infinite;
-}
-
 /* Universal design: always respect the reader's motion preference */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
+    animation-delay: 0s !important;
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
 }
+
+/* A pop-up that has just closed plays its way out (see useExitGhost) */
+@keyframes leave-fade { to { opacity: 0; } }
+@keyframes leave-dialog { to { opacity: 0; transform: translateY(8px) scale(0.98); } }
+@keyframes leave-sheet { to { transform: translateY(100%); } }
+[data-leaving] [data-scrim] { animation: leave-fade 0.17s ease-in both; }
+[data-leaving] [data-panel] { animation: leave-dialog 0.17s ease-in both; }
+@media (max-width: 639px) { [data-leaving] [data-panel='sheet'] { animation-name: leave-sheet; animation-duration: 0.2s; } }
+
+/* Light and dark change in a circle from the button (see revealTheme) */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }

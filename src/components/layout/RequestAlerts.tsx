@@ -32,12 +32,12 @@ export function RequestAlerts() {
     (pathname.replace(/\/$/, '') === '/my-department' && searchParams.get('tab') === 'requests')) return null;
 
   return (
-    <div className="border-b border-amber-200 bg-amber-50 text-amber-950">
+    <div className="no-print border-b border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-4 py-2 text-sm lg:px-8">
-        <Inbox aria-hidden className="h-4 w-4 shrink-0" />
+        <Inbox aria-hidden className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" />
         <p className="min-w-0 flex-1">{t('requestAlerts.reminder').replace('{count}', String(count))}</p>
-        <Link to="/my-department?tab=requests" className="rounded-lg px-2 py-2 font-bold underline">{t('requestAlerts.view')}</Link>
-        <button type="button" aria-label={t('requestAlerts.dismiss')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-amber-100" onClick={() => {
+        <Link to="/my-department?tab=requests" className="rounded-lg px-2 py-2 font-bold underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">{t('requestAlerts.view')}</Link>
+        <button type="button" aria-label={t('requestAlerts.dismiss')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:hover:bg-amber-900/40" onClick={() => {
           setHidden(signature);
           try { localStorage.setItem(HIDDEN_KEY, signature); } catch { /* Keep dismissal for this visit. */ }
         }}><X aria-hidden className="h-4 w-4" /></button>

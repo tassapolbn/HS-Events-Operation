@@ -7,23 +7,29 @@ import { schoolToday } from '../../lib/archive';
 import { dayColor } from '../../lib/dayColors';
 import { useCurrentBoardDay } from '../../hooks/useCurrentBoardDay';
 import { FloorPlanPreview } from './FloorPlanPreview';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, useMemo } from 'react';
 import {
-  AlarmClock, CalendarDays, CalendarRange, Check, ChevronDown, ChevronRight, CircleCheckBig, CircleHelp, Clock, LayoutList,
+  AlarmClock, CalendarDays, CalendarRange, Check, ChevronDown, ChevronRight, CircleCheckBig, Clock, LayoutList,
   ListChecks, Map as MapIcon, MapPin, Megaphone, MessageCircleQuestion, Pencil, TriangleAlert, User, Wrench
 } from 'lucide-react';
 import { useToggleDisplayTask } from '../../hooks/usePublicDisplay';
 import { readBoardName } from '../../lib/boardIdentity';
-import { changedTaskIds, sessionLiveState } from '../../lib/boardMotion';
+import { changedTaskIds, completedEvents, sessionLiveState } from '../../lib/boardMotion';
 import { useLanguage } from '../../i18n';
 import { EmptyState } from '../ui/EmptyState';
+import { ProgressBar } from '../ui/Progress';
+import { Segmented } from '../ui/Segmented';
+import { HelpButton } from './BoardScopeToggle';
+import { Celebration, type FinishedEvent } from './Celebration';
 import {
   AttachmentChips, CountPill, EventBriefing, EventClosingBar, FactChip, StatusBadge, boardStatus, openAttachment
 } from './EventBriefing';
 import { BoardSkeleton } from './BoardSkeleton';
+import { QuietScreen } from './QuietScreen';
 import { AskQuestionModal } from './AskQuestionModal';
 import { categoryIcon, departmentIcon } from '../../lib/constants';
-import { cn, darkenColor, extractDate, fillTemplate, formatDate, formatBoardDate, formatTime, isRichTextEmpty, lightenColor, readableTextColor, formatBoardDateRange } from '../../lib/utils';
+import { keepFocus } from '../../lib/keepFocus';
+import { cn, darkenColor, extractDate, fillTemplate, formatDate, formatTime, isRichTextEmpty, lightenColor, readableTextColor, formatDateRange } from '../../lib/utils';
 import type { DisplayDepartment, DisplayEvent, DisplaySession, DisplayTask } from '../../types';
 
 /**
@@ -32,6 +38,9 @@ import type { DisplayDepartment, DisplayEvent, DisplaySession, DisplayTask } fro
  * cannot be scrolled past. 'event' keeps the original one card per event view.
  */
 type BoardView = 'date' | 'event';
+
+/** A button on an event's coloured header; a finger gets a little more room */
+const HEADER_BUTTON = 'inline-flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-bold transition-[background-color,filter,transform] duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:scale-95 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10';
 
 const BOARD_VIEW_KEY = 'eventops.display.boardView';
 
@@ -53,6 +62,7 @@ interface EventsBoardProps {
   isLoading: boolean;
   /** 'active' hides finished work and days already gone; 'done' shows only those */
   scope?: BoardScope;
+  /** What stands at the start of the row with the view switch */
   toolbarStart?: ReactNode;
   focusEventId?: string;
   focusTaskId?: string;
@@ -173,6 +183,9 @@ export function EventsBoard({
   const [glowing, setGlowing] = useState<Set<string>>(new Set());
   /** Jobs that have just been ticked done, kept in place while their animation plays */
   const [justDone, setJustDone] = useState<Set<string>>(new Set());
+  /** Whole events whose last job was ticked a moment ago */
+  const [finishedEvents, setFinishedEvents] = useState<{ at: number; events: FinishedEvent[] } | null>(null);
+  const departmentColors = useMemo(() => departments.map((dept) => dept.color), [departments]);
   // Before paint, so a block whose last job was just ticked never flickers out
   useLayoutEffect(() => {
     if (isLoading || !feed) return;
@@ -191,6 +204,18 @@ export function EventsBoard({
     }
     statusSnapshot.current = statusNext;
     if (firstLoad) return;
+    const whole = completedEvents(statusBefore, feed);
+    if (whole.length > 0) {
+      setFinishedEvents({
+        at: Date.now(),
+        events: whole.map((event) => ({
+          id: event.id,
+          name: event.name,
+          color: event.header_color || '#1a3c5e',
+          jobs: event.tasks.filter((task) => task.status === 'completed').length
+        }))
+      });
+    }
     // Each timer only removes its own jobs, so a later change never cuts an animation short
     if (changed.size > 0) {
       setGlowing((prev) => new Set([...prev, ...changed]));
@@ -202,11 +227,11 @@ export function EventsBoard({
     }
     if (finished.size > 0) {
       setJustDone((prev) => new Set([...prev, ...finished]));
-      window.setTimeout(() => setJustDone((prev) => {
+      window.setTimeout(() => keepFocus('[data-tick]', () => setJustDone((prev) => {
         const rest = new Set(prev);
         finished.forEach((id) => rest.delete(id));
         return rest;
-      }), 1600);
+      })), 1600);
     }
   }, [feed, isLoading]);
 
@@ -232,9 +257,10 @@ export function EventsBoard({
 
   if (isLoading) return <div className="space-y-6">{!presenting && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">{toolbarStart}</div>}<BoardSkeleton /></div>;
   if (!events || events.length === 0) {
+    if (presenting) return <QuietScreen message={t('display.noEvents')} />;
     return (
       <div className="space-y-6">
-        {!presenting && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">{toolbarStart}</div>}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">{toolbarStart}</div>
         <div className="mx-auto max-w-xl py-16">
           <EmptyState icon={CalendarDays} message={t('display.noEvents')} />
         </div>
@@ -269,7 +295,12 @@ export function EventsBoard({
         <div className="flex items-start gap-3">
           <button
             // Ticks send the name saved in board settings so the Events team can see who completed the job.
-            onClick={() => toggleTask.mutate({ taskId: task.id, done: !completed, name: completed ? '' : readBoardName() })}
+            onClick={() => {
+              // Marked before the list changes: the last job of a block would otherwise be taken
+              // off the page and put back, and the keyboard would lose its place
+              if (!completed) setJustDone((prev) => new Set(prev).add(task.id));
+              toggleTask.mutate({ taskId: task.id, done: !completed, name: completed ? '' : readBoardName() });
+            }}
             className={cn(
               // the after: ring expands the tap area to 44px for WCAG without shifting layout
               "relative mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 transition-all duration-150 after:absolute after:-inset-2 after:content-['']  focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 active:scale-90",
@@ -277,8 +308,9 @@ export function EventsBoard({
                 ? 'border-emerald-500 bg-emerald-500 text-white shadow-sm'
                 : 'border-slate-300 bg-white hover:border-emerald-400 dark:border-slate-600 dark:bg-slate-900'
             )}
+            data-tick
             title={t('display.tapToComplete')}
-            aria-label={t('display.tapToComplete')}
+            aria-label={`${t('display.tapToComplete')}: ${task.title}`}
             aria-pressed={completed}
           >
             {completed && <Check className="h-4 w-4 animate-tick-pop" strokeWidth={3} />}
@@ -288,7 +320,7 @@ export function EventsBoard({
             <div
               className={cn(
                 'flex items-start gap-2 break-words text-[0.95rem] font-semibold leading-snug text-slate-800 dark:text-slate-100',
-                completed && 'text-slate-400 dark:text-slate-500',
+                completed && '!text-slate-500 dark:!text-slate-400',
                 completed && !sweeping && 'line-through'
               )}
             >
@@ -330,7 +362,7 @@ export function EventsBoard({
             )}
 
             {!isRichTextEmpty(task.notes) && !completed && (
-              <BoardEditableText entity="task" id={task.id} eventId={evt.id} field="notes" value={task.notes} rich label={t('common.notes')} className="mt-1 block pl-7 text-sm italic text-slate-400" />
+              <BoardEditableText entity="task" id={task.id} eventId={evt.id} field="notes" value={task.notes} rich label={t('common.notes')} className="mt-1 block pl-7 text-sm italic text-slate-500" />
             )}
           </div>
           {editMode && (
@@ -629,7 +661,7 @@ export function EventsBoard({
           {/* The date is in the block on the left (or the day banner above), so the
               place and the time carry the chips. */}
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            {!byDate && <FactChip icon={CalendarDays} tone="plain">{formatBoardDate(session.session_date, lang)}</FactChip>}
+            {!byDate && <FactChip icon={CalendarDays} tone="plain">{formatDate(session.session_date, lang)}</FactChip>}
             {session.location && !placeAsHeading && (
               <FactChip icon={MapPin} tone="plain">
                 <BoardEditableText
@@ -910,10 +942,10 @@ export function EventsBoard({
                   </div>
                 </div>
                 <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                  {editMode && <button type="button" onClick={() => onEditEvent?.(evt)} aria-label={`${t('events.editEvent')}: ${evt.name}`} title={t('events.editEvent')} className="h-9 rounded-lg bg-white/20 p-2 hover:bg-white/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"><Pencil className="h-4 w-4" /></button>}
-                  {editMode && session && <button type="button" onClick={() => onEditSession?.(evt, session)} aria-label={t('sessions.editSession')} title={t('sessions.editSession')} className="h-9 rounded-lg bg-white/20 p-2 hover:bg-white/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"><Pencil className="h-4 w-4" /></button>}
-                  {plans.length > 0 && <button type="button" onClick={() => openAttachment(plans[0], plans)} title={t('display.viewFloorPlan')} aria-label={t('display.viewFloorPlan')} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white p-2 text-sm font-bold text-navy-800 shadow-sm ring-1 ring-black/5 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"><MapIcon className="h-4 w-4" /><span className="hidden sm:inline">{t('display.floorPlan')}</span></button>}
-                  <button type="button" onClick={() => goToEvent(evt.id)} title={t('display.openEvent')} aria-label={t('display.openEvent')} className="inline-flex h-9 items-center gap-1.5 rounded-lg p-2 text-sm font-bold transition-all hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70" style={{ backgroundColor: headerText + '26', color: headerText }}><span className="hidden sm:inline">{t('display.openEvent')}</span><ChevronRight className="h-4 w-4" /></button>
+                  {editMode && <button type="button" onClick={() => onEditEvent?.(evt)} aria-label={`${t('events.editEvent')}: ${evt.name}`} title={t('events.editEvent')} className={cn(HEADER_BUTTON, 'bg-white/20 hover:bg-white/30')}><Pencil className="h-4 w-4" /></button>}
+                  {editMode && session && <button type="button" onClick={() => onEditSession?.(evt, session)} aria-label={t('sessions.editSession')} title={t('sessions.editSession')} className={cn(HEADER_BUTTON, 'bg-white/20 hover:bg-white/30')}><Pencil className="h-4 w-4" /></button>}
+                  {plans.length > 0 && <button type="button" onClick={() => openAttachment(plans[0], plans)} title={t('display.viewFloorPlan')} aria-label={t('display.viewFloorPlan')} className={cn(HEADER_BUTTON, 'bg-white text-navy-800 shadow-sm ring-1 ring-black/5 hover:bg-slate-100')}><MapIcon className="h-4 w-4" /><span className="hidden sm:inline">{t('display.floorPlan')}</span></button>}
+                  <button type="button" onClick={() => goToEvent(evt.id)} title={t('display.openEvent')} aria-label={t('display.openEvent')} className={cn(HEADER_BUTTON, 'hover:brightness-110')} style={{ backgroundColor: headerText + '26', color: headerText }}><span className="hidden sm:inline">{t('display.openEvent')}</span><ChevronRight className="h-4 w-4" /></button>
                   <span key={bump.key} className={cn('inline-flex', bump.className)}>
                     <CountPill done={tasks.filter((task) => task.status === 'completed').length} total={tasks.length} />
                   </span>
@@ -992,14 +1024,14 @@ export function EventsBoard({
             )}
           </div>
           <span className="flex shrink-0 items-center gap-1.5">
-            {editMode && <button type="button" onClick={() => onEditEvent?.(evt)} aria-label={`${t('events.editEvent')}: ${evt.name}`} className="h-9 rounded-lg bg-white/20 p-2 hover:bg-white/30"><Pencil className="h-4 w-4" /></button>}
+            {editMode && <button type="button" onClick={() => onEditEvent?.(evt)} aria-label={`${t('events.editEvent')}: ${evt.name}`} className={cn(HEADER_BUTTON, 'bg-white/20 hover:bg-white/30')}><Pencil className="h-4 w-4" /></button>}
             {/* The plan opens straight on the board, without leaving this view */}
             {plans.length > 0 && (
               <button
                 onClick={() => openAttachment(plans[0], plans)}
                 title={t('display.viewFloorPlan')}
                 aria-label={t('display.viewFloorPlan')}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-sm font-extrabold text-navy-800 shadow-sm ring-1 ring-black/5 transition-colors hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                className={cn(HEADER_BUTTON, 'bg-white text-navy-800 shadow-sm ring-1 ring-black/5 hover:bg-slate-100 sm:px-3')}
               >
                 <MapIcon className="h-4 w-4" />
                 <span className="hidden sm:inline">{t('display.floorPlan')}</span>
@@ -1009,7 +1041,7 @@ export function EventsBoard({
               onClick={() => goToEvent(evt.id)}
               title={t('display.openEvent')}
               aria-label={t('display.openEvent')}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold transition-all hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+              className={cn(HEADER_BUTTON, 'hover:brightness-110 sm:px-3')}
               style={{ backgroundColor: headerText + '26', color: headerText }}
             >
               <span className="hidden sm:inline">{t('display.openEvent')}</span>
@@ -1031,7 +1063,7 @@ export function EventsBoard({
                 <div className="flex items-center gap-2 rounded-2xl border border-dashed border-slate-300 bg-slate-100/60 px-3.5 py-2.5 dark:border-slate-700 dark:bg-slate-800/30">
                   <ListChecks className="h-5 w-5 shrink-0 text-slate-400" />
                   <span className="text-base font-extrabold tracking-tight text-slate-500 dark:text-slate-300">
-                    {t('sessions.generalTasks')} · {formatBoardDate(date, lang)}
+                    {t('sessions.generalTasks')} · {formatDate(date, lang)}
                   </span>
                 </div>
               )}
@@ -1054,7 +1086,9 @@ export function EventsBoard({
   };
 
   /** Shown when the scope being read has nothing in it */
-  const scopeEmptyState = (
+  const scopeEmptyState = presenting ? (
+    <QuietScreen message={scope === 'done' ? t('display.doneEmpty') : lang === 'th' ? 'งานทุกอย่างเสร็จเรียบร้อยแล้ว' : 'Every job is done'} />
+  ) : (
     <div className="mx-auto max-w-xl py-16">
       <EmptyState
         icon={scope === 'done' ? CircleCheckBig : ListChecks}
@@ -1088,21 +1122,23 @@ export function EventsBoard({
               : fillTemplate(t('display.daysAgo'), { n: -offset });
     const weekday = formatDate(date, lang, 'EEEE');
     const eventCount = new Set(dayEntries.map((entry) => entry.event.id)).size;
-    const taskCount = dayEntries.reduce((sum, entry) => sum + entry.block.tasks.length, 0);
+    const dayTasks = dayEntries.flatMap((entry) => entry.block.tasks);
+    const taskCount = dayTasks.length;
+    const doneCount = dayTasks.filter((task) => task.status === 'completed').length;
     return (
       <div
         data-board-day-header={date}
         data-day-arriving={arriving ? 'true' : undefined}
         className={cn(
           'z-10 md:sticky',
-          // While pinned, the strip of board above it hides the cards scrolling past
-          "md:before:pointer-events-none md:before:absolute md:before:inset-x-0 md:before:-top-3 md:before:h-3 md:before:bg-[#f3f6fa] md:before:content-['']"
+          // While pinned, the strip of board above it hides the cards scrolling past, also beside its round corners
+          "md:before:pointer-events-none md:before:absolute md:before:inset-x-0 md:before:-top-3 md:before:h-9 md:before:bg-[#f3f6fa] md:before:content-['']"
         )}
         style={{ top: 'calc(var(--board-sticky-top, 0px) + 0.5rem)' }}
       >
         <div
           className={cn(
-            'relative flex flex-wrap items-center gap-x-4 gap-y-2 overflow-hidden rounded-3xl border-2 py-3 pl-5 pr-4 shadow-lg sm:gap-x-5 sm:pl-6 sm:pr-5',
+            'relative flex flex-wrap items-center gap-x-3 gap-y-2 overflow-hidden rounded-3xl border-2 py-3 pl-5 pr-4 shadow-lg sm:gap-x-5 sm:pl-6 sm:pr-5',
             isToday && 'ring-4 ring-gold-400/80',
             past && 'saturate-[0.4]',
             arriving && 'motion-safe:animate-day-glow'
@@ -1139,12 +1175,12 @@ export function EventsBoard({
             <span className="block text-2xl font-black leading-tight tracking-tight sm:text-[1.75rem]" style={{ color: color.ink }}>
               {lang === 'th' ? `วัน${weekday}` : weekday}
             </span>
-            <span className="block text-sm font-bold text-slate-600 sm:text-base">{formatBoardDate(date, lang, 'd MMMM yyyy')}</span>
+            <span className="block text-sm font-bold text-slate-600 sm:text-base">{formatDate(date, lang, 'd MMMM yyyy')}</span>
           </h2>
           <span
             data-day-relative
             className={cn(
-              'inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm font-extrabold shadow-sm',
+              'inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm font-extrabold shadow-sm max-sm:gap-1.5 max-sm:px-2.5 max-sm:text-xs',
               isToday
                 ? 'bg-gold-400 uppercase tracking-wide text-navy-900'
                 : offset === 1
@@ -1163,14 +1199,28 @@ export function EventsBoard({
             )}
             {relative}
           </span>
-          <span
-            className="ml-auto rounded-full bg-white/90 px-3 py-1 text-sm font-extrabold text-slate-700 shadow-sm ring-1"
-            style={{ '--tw-ring-color': color.border } as React.CSSProperties}
-          >
-            {fillTemplate(t(eventCount === 1 ? 'display.eventCountOne' : 'display.eventCount'), { n: eventCount })}
-            {' · '}
-            {fillTemplate(t(taskCount === 1 ? 'display.taskCountOne' : 'display.taskCount'), { n: taskCount })}
-          </span>
+          {/* What the day holds, and how far it is */}
+          <div className="ml-auto flex min-w-0 items-center gap-x-3 gap-y-1.5 max-sm:w-full sm:w-44 sm:flex-col sm:items-stretch">
+            <span className="shrink-0 text-sm font-extrabold text-slate-700 sm:text-right">
+              {fillTemplate(t(eventCount === 1 ? 'display.eventCountOne' : 'display.eventCount'), { n: eventCount })}
+              {' · '}
+              {fillTemplate(t(taskCount === 1 ? 'display.taskCountOne' : 'display.taskCount'), { n: taskCount })}
+            </span>
+            {taskCount > 0 && (
+              <span className="flex min-w-0 flex-1 items-center gap-2">
+                <ProgressBar
+                  value={doneCount}
+                  max={taskCount}
+                  color={color.solid}
+                  label={fillTemplate(t('dashboard.doneOf'), { done: doneCount, total: taskCount })}
+                  className="min-w-0 flex-1 !bg-black/10"
+                />
+                <span aria-hidden="true" className={cn('shrink-0 text-xs font-extrabold tabular-nums', doneCount === taskCount ? 'text-emerald-700' : 'text-slate-600')}>
+                  {doneCount}/{taskCount}
+                </span>
+              </span>
+            )}
+          </div>
           {/* A light sweeps across when this day takes over */}
           {arriving && (
             <span
@@ -1203,7 +1253,7 @@ export function EventsBoard({
             key={day.date}
             id={`board-day-${day.date}`}
             data-board-day={day.date}
-            aria-label={formatBoardDate(day.date, lang, 'EEEE d MMMM yyyy')}
+            aria-label={formatDate(day.date, lang, 'EEEE d MMMM yyyy')}
           >
             {dayDivider(day.date, day.entries)}
             {/* A line in the day's colour runs down beside all of that day's work */}
@@ -1228,37 +1278,28 @@ export function EventsBoard({
 
   const viewToggle = (
     <div className="contents">
-      <div className="flex min-w-0 max-w-full items-center gap-1.5">
-        <div className="flex min-w-0 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm dark:border-slate-700 dark:bg-slate-900">
-          {([
-            ['date', CalendarRange, t('display.viewByDate')],
-            ['event', LayoutList, t('display.viewByEvent')]
-          ] as Array<[BoardView, typeof CalendarRange, string]>).map(([mode, Icon, label]) => (
-            <button
-              key={mode}
-              onClick={() => setViewMode(mode)}
-              aria-pressed={viewMode === mode}
-              className={cn(
-                'flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-navy-500',
-                viewMode === mode
-                  ? 'bg-navy-800 text-white dark:bg-gold-400 dark:text-navy-900'
-                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100'
-              )}
-            >
-              <Icon className="h-4 w-4 shrink-0 max-[379px]:hidden" /> {label}
-            </button>
-          ))}
-        </div>
-        {viewMode === 'date' && (
-          <button type="button" aria-expanded={showViewHint} aria-label={lang === 'th' ? 'คำอธิบาย' : 'What is this?'} onClick={() => setShowViewHint((value) => !value)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-navy-500 dark:hover:bg-slate-800"><CircleHelp className="h-5 w-5" /></button>
-        )}
+      <div className="flex min-w-0 max-w-full items-center gap-1 max-sm:w-full">
+        <Segmented
+          value={viewMode}
+          onChange={setViewMode}
+          label={lang === 'th' ? 'วิธีเรียงงาน' : 'How the work is ordered'}
+          stretch="phone"
+          iconsFrom="xs"
+          className="min-w-0"
+          options={[
+            { value: 'date', label: t('display.viewByDate'), icon: CalendarRange },
+            { value: 'event', label: t('display.viewByEvent'), icon: LayoutList }
+          ]}
+        />
+        {/* It keeps its place without the question mark, so the switch does not move when it is used */}
+        {viewMode === 'date' ? <HelpButton open={showViewHint} onToggle={() => setShowViewHint((value) => !value)} /> : <span aria-hidden="true" className="h-10 w-10 shrink-0 sm:hidden" />}
       </div>
-      {viewMode === 'date' && showViewHint && <p className="order-last w-full text-sm leading-relaxed text-slate-500 dark:text-slate-400">{t('display.dateViewHint')}</p>}
+      {viewMode === 'date' && showViewHint && <p className="order-last w-full animate-page-in text-sm leading-relaxed text-slate-600">{t('display.dateViewHint')}</p>}
     </div>
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {!presenting && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">{toolbarStart}{viewToggle}</div>}
       {viewMode === 'event' && upcoming.length > 0 && (
         <section className="animate-slide-up rounded-3xl border border-gold-200 bg-gradient-to-r from-gold-50 via-white to-white p-4 shadow-sm dark:border-gold-900 dark:from-gold-950/30 dark:via-slate-900 dark:to-slate-900">
@@ -1377,40 +1418,36 @@ export function EventsBoard({
           >
             <div className="h-2" style={{ backgroundColor: headerColor }} />
 
-            {/* Event identity: name, live status and progress */}
+            {/* Event identity: name, live status and progress. A press anywhere on it opens the
+                event; for the keyboard and for screen readers that is the button at its end.
+                On a phone the name has the first row and everything below it the full width. */}
             <header
-              role="button"
-              tabIndex={0}
-              aria-expanded={!isCollapsed}
-              onClick={() => toggleExpanded(event.id)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  toggleExpanded(event.id);
-                }
+              onClick={(e) => {
+                if (e.target instanceof Element && e.target.closest('a, button, textarea')) return;
+                toggleExpanded(event.id);
               }}
-              className="flex cursor-pointer select-none flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4 focus:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-gold-400/80 lg:px-7"
+              className="cursor-pointer select-none px-4 py-4 max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-3 sm:flex sm:items-center sm:gap-x-4 sm:px-5 lg:px-7"
               style={{
                 background: `linear-gradient(120deg, ${headerColor} 0%, ${darkenColor(headerColor, 0.82)} 58%, ${darkenColor(headerColor, 0.6)} 100%)`,
                 color: headerText
               }}
             >
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-inner" style={{ backgroundColor: `${headerText}26` }}>
+              <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl shadow-inner sm:h-12 sm:w-12" style={{ backgroundColor: `${headerText}26` }}>
                 <CategoryIcon className="h-6 w-6" />
               </span>
-              <div className="min-w-0 flex-1">
-                <h2 className="truncate text-2xl font-black tracking-tight 2xl:text-3xl" style={{ color: headerText }}>
+              <div className="max-sm:contents sm:min-w-0 sm:flex-1">
+                <h2 className="min-w-0 text-balance text-xl font-black leading-snug tracking-tight [overflow-wrap:anywhere] sm:text-2xl sm:leading-tight 2xl:text-3xl" style={{ color: headerText }}>
                   <BoardEditableText entity="event" id={event.id} eventId={event.id} field="name" value={event.name} label={t('events.eventName')} />
                 </h2>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 max-sm:col-span-full sm:mt-2">
                   <StatusBadge status={status} />
                   <span
                     className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-bold"
                     style={{ backgroundColor: `${headerText}26` }}
                   >
-                    <CalendarDays className="h-4 w-4" /> {formatBoardDateRange(event.event_date, event.end_date, lang, 'EEE d MMM yyyy')}
+                    <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0" /> {formatDateRange(event.event_date, event.end_date, lang, 'EEE d MMM yyyy')}
                   </span>
-                  <EventContacts contacts={event.contacts} tone="onDark" className="basis-full" />
+                  <EventContacts contacts={event.contacts} tone="onDark" className="order-last basis-full" />
                   {openWork > 0 && (
                     <span
                       title={t('display.overdueHint')}
@@ -1421,15 +1458,12 @@ export function EventsBoard({
                   )}
                 </div>
               </div>
-              <div className="ml-auto flex items-center gap-3">
+              <div className="flex items-center gap-2 max-sm:col-span-full sm:ml-auto sm:gap-3">
                 {editMode && (
                   <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onEditEvent?.(event);
-                    }}
-                    onKeyDown={(e) => e.stopPropagation()}
-                    className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-bold transition-all hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                    type="button"
+                    onClick={() => onEditEvent?.(event)}
+                    className={cn(HEADER_BUTTON, 'hover:brightness-110 lg:px-3')}
                     style={{ backgroundColor: `${headerText}26`, color: headerText }}
                     title={t('events.editEvent')}
                     aria-label={`${t('events.editEvent')}: ${event.name}`}
@@ -1440,12 +1474,9 @@ export function EventsBoard({
                 )}
                 {/* Available on every event bar, open or collapsed */}
                 <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setAskEvent(event);
-                  }}
-                  onKeyDown={(e) => e.stopPropagation()}
-                  className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-bold transition-all hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                  type="button"
+                  onClick={() => setAskEvent(event)}
+                  className={cn(HEADER_BUTTON, 'hover:brightness-110 lg:px-3')}
                   style={{ backgroundColor: `${headerText}26`, color: headerText }}
                   title={t('display.askQuestion')}
                   aria-label={`${t('display.askQuestion')}: ${event.name}`}
@@ -1453,22 +1484,31 @@ export function EventsBoard({
                   <MessageCircleQuestion className="h-4 w-4" />
                   <span className="hidden lg:inline">{t('display.askQuestion')}</span>
                 </button>
-                <span className="hidden text-right sm:block">
+                <span
+                  role="img"
+                  aria-label={lang === 'th' ? `เสร็จแล้ว ${doneTasks} จาก ${totalTasks} งาน` : `${doneTasks} of ${totalTasks} jobs done`}
+                  className="text-right max-sm:-order-1 max-sm:flex max-sm:min-w-0 max-sm:flex-1 max-sm:flex-row-reverse max-sm:items-center max-sm:gap-3"
+                >
                   <span className="block text-sm font-black tabular-nums" style={{ color: headerText }}>
                     {doneTasks}/{totalTasks}
                   </span>
-                  <span className="mt-1 block h-2 w-28 overflow-hidden rounded-full" style={{ backgroundColor: `${headerText}33` }}>
+                  <span className="block h-2 overflow-hidden rounded-full max-sm:min-w-0 max-sm:flex-1 sm:mt-1 sm:w-28" style={{ backgroundColor: `${headerText}33` }}>
                     <span
                       className="block h-full rounded-full transition-[width,background-color] duration-700 ease-out"
                       style={{ width: `${progress}%`, backgroundColor: progress === 100 ? '#34d399' : headerText }}
                     />
                   </span>
                 </span>
-                <ChevronDown
-                  className={cn('h-6 w-6 transition-transform duration-300', isCollapsed && '-rotate-90')}
-                  style={{ color: `${headerText}cc` }}
-                />
               </div>
+              <button
+                type="button"
+                onClick={() => toggleExpanded(event.id)}
+                aria-expanded={!isCollapsed}
+                aria-label={lang === 'th' ? `งานของ ${event.name}` : `Jobs of ${event.name}`}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-[background-color,transform] duration-200 hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80 active:scale-90 max-sm:col-start-3 max-sm:row-start-1"
+              >
+                <ChevronDown aria-hidden="true" className={cn('h-6 w-6 transition-transform duration-300', isCollapsed && '-rotate-90')} style={{ color: headerText }} />
+              </button>
             </header>
 
             {/* A longer event can have another event slipped between its days */}
@@ -1489,13 +1529,13 @@ export function EventsBoard({
                           goToEvent(other.id);
                         }}
                         title={t('display.tapToView')}
-                        className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-900 shadow-sm transition-colors hover:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-200 dark:hover:bg-slate-800"
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-900 shadow-sm transition-colors hover:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-amber-700 [@media(pointer:coarse)]:min-h-10 dark:bg-slate-900 dark:text-amber-200 dark:hover:bg-slate-800"
                       >
                         <span
                           className="h-2 w-2 shrink-0 rounded-full"
                           style={{ backgroundColor: other.header_color || '#1a3c5e' }}
                         />
-                        <span className="tabular-nums">
+                        <span className={cn('tabular-nums', dates.length < 3 && 'shrink-0 whitespace-nowrap')}>
                           {dates.map((d) => formatDate(d, lang, 'd MMM')).join(', ')}
                         </span>
                         <span className="truncate">{other.name}</span>
@@ -1508,7 +1548,7 @@ export function EventsBoard({
             )}
 
             {!isCollapsed && (
-              <div className="px-5 pb-5 pt-4 lg:px-7">
+              <div className="animate-page-in px-5 pb-5 pt-4 lg:px-7">
                 {/* Everything the whole event needs, stated once */}
                 <EventBriefing event={event} />
 
@@ -1541,7 +1581,7 @@ export function EventsBoard({
                             {sessionHeader(session, sessionTasks, event, 'event')}
                             {/* Operational note for this session: OT, reminders, venue instructions */}
                             {sessionNoteBar(session, event.id)}
-                            {session.floor_plan && <FloorPlanPreview file={session.floor_plan} label={`${t('display.floorPlan')} · ${session.title || formatBoardDate(session.session_date, lang)}`} />}
+                            {session.floor_plan && <FloorPlanPreview file={session.floor_plan} label={`${t('display.floorPlan')} · ${session.title || formatDate(session.session_date, lang)}`} />}
                             {panels}
                           </div>
                         );
@@ -1567,6 +1607,7 @@ export function EventsBoard({
         eventName={askEvent?.name ?? ''}
         departments={departments}
       />
+      <Celebration finished={finishedEvents} colors={departmentColors} />
     </div>
   );
 }

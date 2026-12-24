@@ -92,7 +92,7 @@ export function flattenSearch(response: SearchResponse | null | undefined, optio
 }
 
 /** The next line the arrow keys land on, skipping lines that lead nowhere and wrapping around */
-export function moveSelection(hits: SearchHit[], current: number, step: 1 | -1): number {
+export function moveSelection(hits: Array<{ href: string | null }>, current: number, step: 1 | -1): number {
   if (hits.length === 0) return -1;
   // Nothing chosen yet: down starts at the top, up at the bottom
   const start = current < 0 ? (step === 1 ? -1 : 0) : current;

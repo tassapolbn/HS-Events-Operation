@@ -1,4 +1,5 @@
 import { ContextMenu, type ContextAction } from '../ui/ContextMenu';
+import { Segmented } from '../ui/Segmented';
 import { TaskBoardGrid } from './TaskBoardGrid';
 import { JobSuggestionList } from './JobSuggestionList';
 import { useJobHistory } from '../../hooks/useJobHistory';
@@ -1422,10 +1423,10 @@ export function TaskGrid({
 
   return (
     <section ref={sectionRef} className={cn('overflow-hidden border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900', fullScreen ? 'fixed inset-0 z-[45] !mt-0 flex flex-col rounded-none [&>div:not([data-grid-scroll])]:shrink-0' : 'rounded-2xl')}>
-      <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-gradient-to-r from-teal-50 to-white px-4 py-4 dark:border-slate-700 dark:from-slate-800 dark:to-slate-900">
-        <span className="rounded-xl bg-teal-700 p-2 text-white"><Table2 className="h-5 w-5" /></span>
-        <div className="flex-1"><h3 className="text-base font-bold">{lang === 'th' ? 'ตารางลงงาน' : 'Task worksheet'}</h3><p className="text-xs text-slate-500">{lang === 'th' ? 'แก้ไขในเซลล์ • วางจาก Google Sheets • บันทึกอัตโนมัติ' : 'Edit cells · Paste from Google Sheets · Auto-save'}</p></div>
-        <span role="status" className={cn('flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold', saveFailed ? 'bg-red-50 text-red-700' : 'bg-white text-teal-700 dark:bg-slate-800 dark:text-teal-300')}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 bg-gradient-to-r from-navy-50 to-white px-4 py-3 dark:border-slate-700 dark:from-slate-800 dark:to-slate-900">
+        <span className="rounded-xl bg-navy-800 p-2 text-gold-300 dark:bg-navy-700"><Table2 className="h-5 w-5" /></span>
+        <div className="min-w-0 flex-1 basis-40"><h3 className="text-base font-bold">{lang === 'th' ? 'ตารางลงงาน' : 'Task worksheet'}</h3><p className="text-xs text-slate-500 dark:text-slate-400 max-sm:hidden">{lang === 'th' ? 'แก้ไขในเซลล์ • วางจาก Google Sheets • บันทึกอัตโนมัติ' : 'Edit cells · Paste from Google Sheets · Auto-save'}</p></div>
+        <span role="status" className={cn('flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold', saveFailed ? 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300' : 'bg-white text-emerald-700 dark:bg-slate-800 dark:text-emerald-300')}>
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
           {busy ? (lang === 'th' ? 'กำลังบันทึก…' : 'Saving…') : saveFailed ? (lang === 'th' ? 'บันทึกไม่สำเร็จ โปรดลองอีกครั้ง' : 'Save failed. Please retry.') : (lang === 'th' ? 'บันทึกครบแล้ว' : 'All changes saved')}
         </span>
@@ -1435,25 +1436,17 @@ export function TaskGrid({
         <select aria-label={t('common.department')} value={departmentFilter} onChange={event => setDepartmentFilter(event.target.value)} className="rounded-xl border border-slate-200 bg-transparent p-2 text-sm dark:border-slate-700"><option value="">{lang === 'th' ? 'ทุกแผนก' : 'All departments'}</option>{departments.map(dept => <option key={dept.id} value={dept.id}>{deptName(dept)}</option>)}</select>
         <select aria-label={t('sessions.title')} value={sessionFilter} onChange={event => setSessionFilter(event.target.value)} className="max-w-64 rounded-xl border border-slate-200 bg-transparent p-2 text-sm dark:border-slate-700"><option value="all">{lang === 'th' ? 'ทุก session' : 'All sessions'}</option><option value="">{t('sessions.whole')}</option>{sessions.map(session => <option key={session.id} value={session.id}>{sessionLabel(session)}</option>)}</select>
         {layout === 'list' && <button type="button" onClick={() => setComfortable(value => !value)} className={toolbarButton}>{comfortable ? (lang === 'th' ? 'แถวกระชับ' : 'Compact rows') : (lang === 'th' ? 'แถวอ่านง่าย' : 'Comfortable rows')}</button>}
-        <div className="flex shrink-0 rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
-          {([['board', LayoutGrid, t('grid.boardLayout')], ['list', List, text('รายละเอียดทั้งหมด', 'All details')]] as Array<[GridLayout, typeof List, string]>).map(([mode, Icon, label]) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => setLayout(mode)}
-              aria-pressed={layout === mode}
-              title={mode === 'list' ? text('ทุกคอลัมน์ในตารางเดียว', 'Every column in one table') : undefined}
-              className={cn(
-                'flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors',
-                layout === mode
-                  ? 'bg-navy-800 text-white dark:bg-gold-400 dark:text-navy-900'
-                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100'
-              )}
-            >
-              <Icon className="h-3.5 w-3.5" /> {label}
-            </button>
-          ))}
-        </div>
+        <Segmented<GridLayout>
+          size="sm"
+          label={t('events.viewMode')}
+          value={layout}
+          onChange={setLayout}
+          options={[
+            { value: 'board', label: t('grid.boardLayout'), icon: LayoutGrid },
+            { value: 'list', label: text('รายละเอียดทั้งหมด', 'All details'), icon: List, title: text('ทุกคอลัมน์ในตารางเดียว', 'Every column in one table') }
+          ]}
+          className="shrink-0 self-center"
+        />
         <button type="button" className={toolbarButton} aria-pressed={fullScreen} onClick={() => setFullScreen((value) => !value)}>
           {fullScreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           {fullScreen ? text('ออกจากเต็มจอ', 'Exit full screen') : text('เต็มจอ', 'Full screen')}
@@ -1504,7 +1497,7 @@ export function TaskGrid({
             </button>
             <button className={toolbarButton} onClick={() => void duplicateRows()} disabled={!bounds || busy}>
               <CopyPlus className="h-3.5 w-3.5" /> {t('grid.duplicateRow')}
-              {selectedRowCount > 1 && <span className="text-slate-400">({selectedRowCount})</span>}
+              {selectedRowCount > 1 && <span className="text-slate-500 dark:text-slate-400">({selectedRowCount})</span>}
             </button>
             <button className={toolbarButton} onClick={() => void fillDown()} disabled={!bounds || busy}>
               <ArrowDownToLine className="h-3.5 w-3.5" /> {t('grid.fillDown')}
@@ -1695,7 +1688,7 @@ export function TaskGrid({
       </div>
       {/* Grid */}
       {rows.length === 0 ? (
-        <p className="px-4 py-8 text-center text-sm italic text-slate-400">{t('tasks.noTasks')}</p>
+        <p className="px-4 py-8 text-center text-sm italic text-slate-500 dark:text-slate-400">{t('tasks.noTasks')}</p>
       ) : (
         <div
           ref={containerRef}
@@ -1721,7 +1714,7 @@ export function TaskGrid({
                 <th
                   onClick={() => { containerRef.current?.focus(); if (rows.length) setSel({ r: 0, c: 0, r2: rows.length - 1, c2: columns.length - 1 }); }}
                   title={t('grid.selectAllCells')}
-                  className="sticky left-0 top-0 z-20 cursor-pointer border-b border-r border-slate-200 bg-slate-100 px-1 py-2 text-[11px] font-semibold text-slate-400 hover:bg-navy-100 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-navy-900"
+                  className="sticky left-0 top-0 z-20 cursor-pointer border-b border-r border-slate-200 bg-slate-100 px-1 py-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:bg-navy-100 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-navy-900"
                 >
                   #
                 </th>
@@ -1747,7 +1740,7 @@ export function TaskGrid({
                         index === 0 ? 'left-[46px] z-20' : 'z-10'
                       )}
                     >
-                      <span className="mr-2 text-[10px] font-normal text-slate-400">{String.fromCharCode(65 + index)}</span>{t(column.labelKey)}
+                      <span className="mr-2 text-[10px] font-normal text-slate-500 dark:text-slate-400">{String.fromCharCode(65 + index)}</span>{t(column.labelKey)}
                     </th>
                   );
                 })}
@@ -1841,7 +1834,7 @@ export function TaskGrid({
                         canEdit && !search.trim() ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
                         bounds && r >= bounds.top && r <= bounds.bottom
                           ? 'bg-navy-100 text-navy-700 dark:bg-navy-800 dark:text-gold-300'
-                          : 'bg-slate-50 text-slate-400 dark:bg-slate-800'
+                          : 'bg-slate-50 text-slate-500 dark:text-slate-400 dark:bg-slate-800'
                       )}
                       // The session colour runs down the edge of every row it owns
                       style={{ boxShadow: `inset 3px 0 0 0 ${rowColor(row)}` }}
@@ -1930,7 +1923,7 @@ export function TaskGrid({
                               <span
                                 className={cn(
                                   'truncate',
-                                  column.field === 'session_id' && !row.values.session_id && 'text-slate-400',
+                                  column.field === 'session_id' && !row.values.session_id && 'text-slate-500 dark:text-slate-400',
                                   !row.values[column.field] && column.type === 'text' && 'text-slate-300'
                                 )}
                                 title={displayValue(row, column) || undefined}

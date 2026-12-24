@@ -300,7 +300,7 @@ export function EventBriefing({ event }: { event: DisplayEvent }) {
                       <span
                         className={cn(
                           'min-w-[5rem] text-right text-xl font-black tabular-nums tracking-tight',
-                          isPast && !isNext ? 'text-slate-400 dark:text-slate-500' : 'text-navy-800 dark:text-slate-100'
+                          isPast && !isNext ? 'text-slate-500 dark:text-slate-400' : 'text-navy-800 dark:text-slate-100'
                         )}
                       >
                         {formatTime(m.value, lang)}
@@ -317,7 +317,7 @@ export function EventBriefing({ event }: { event: DisplayEvent }) {
       {/* Venue, floor plan and reference: stated once for the whole event */}
       <div
         className={cn(
-          'grid content-start gap-3 sm:grid-cols-2',
+          'grid grid-cols-1 content-start gap-3 sm:grid-cols-2',
           milestones.length > 0 ? 'xl:col-span-2 xl:grid-cols-1' : 'xl:grid-cols-3'
         )}
       >
@@ -357,7 +357,7 @@ export function EventBriefing({ event }: { event: DisplayEvent }) {
 
         {docs.length > 0 && (
           <div className={cn('px-4 py-3.5', CARD)}>
-            <p className={cn(LABEL, 'flex items-center gap-1.5 text-slate-400')}>
+            <p className={cn(LABEL, 'flex items-center gap-1.5 text-slate-500 dark:text-slate-400')}>
               <FileText className="h-3.5 w-3.5" /> {t('display.reference')}
             </p>
             <AttachmentChips files={docs} />

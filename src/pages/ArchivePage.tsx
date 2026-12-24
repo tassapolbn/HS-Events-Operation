@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  ArchiveRestore, CalendarDays, ChevronRight, ClipboardList, FolderArchive, Inbox, MapPin, Search, Trash2,
-  type LucideIcon
+  ArchiveRestore, CalendarDays, ChevronRight, ClipboardList, FolderArchive, Inbox, MapPin, Trash2, X
 } from 'lucide-react';
 import {
   useArchivedEvents, useArchivedRequests, useArchiveMutations, type ArchivedEvent, type ArchivedRequest
@@ -15,12 +14,16 @@ import { Button } from '../components/ui/Button';
 import { EventStatusBadge, TaskStatusBadge } from '../components/ui/Badge';
 import { CampusBadge } from '../components/ui/CampusBadge';
 import { EmptyState } from '../components/ui/EmptyState';
-import { Spinner } from '../components/ui/Spinner';
+import { LoadProblem } from '../components/ui/LoadProblem';
+import { SearchField } from '../components/ui/SearchField';
+import { Segmented } from '../components/ui/Segmented';
+import { ListSkeleton } from '../components/ui/Skeleton';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useArchiveFeedback, type ResultKey } from '../components/archive/ArchiveControls';
 import { departmentIcon } from '../lib/constants';
 import { eventLastDay, isArchiveSchemaMissing, restoreStatus } from '../lib/archive';
 import { scheduleLabel } from '../lib/requestSchedule';
+import { toneOf, toneVars } from '../lib/tone';
 import { cn, fillTemplate, formatDate } from '../lib/utils';
 import type { Department } from '../types';
 
@@ -153,33 +156,39 @@ export function ArchivePage() {
   };
 
   return (
-    <div className="animate-fade-in space-y-5">
+    <div className="animate-page-in space-y-5">
       <div>
         <h1 className="flex items-center gap-2.5 text-2xl font-extrabold tracking-tight text-navy-800 dark:text-white lg:text-3xl">
-          <FolderArchive className="h-7 w-7 text-navy-600 dark:text-gold-400" /> {t('archive.title')}
+          <FolderArchive aria-hidden="true" className="h-7 w-7 text-navy-600 dark:text-gold-400" /> {t('archive.title')}
         </h1>
         <p className="mt-1 max-w-3xl text-sm text-slate-500 dark:text-slate-400">{t('archive.subtitle')}</p>
       </div>
 
-      <div role="tablist" className="flex rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900 sm:w-fit">
-        <TabButton active={isEvents} onClick={() => setTab('events')} icon={ClipboardList} label={t('nav.events')} count={eventsQuery.data?.length} />
-        <TabButton active={!isEvents} onClick={() => setTab('requests')} icon={Inbox} label={t('nav.requests')} count={requestsQuery.data?.length} />
-      </div>
-
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={t('archive.searchPlaceholder')}
-          aria-label={t('archive.searchPlaceholder')}
-          className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3 text-sm focus:border-navy-500 focus:outline-none focus:ring-2 focus:ring-navy-500/20 dark:border-slate-700 dark:bg-slate-900"
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <Segmented
+          tabs
+          stretch="phone"
+          label={t('archive.title')}
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'events', label: t('nav.events'), icon: ClipboardList, count: eventsQuery.data?.length },
+            { value: 'requests', label: t('nav.requests'), shortLabel: t('myDept.requests'), icon: Inbox, count: requestsQuery.data?.length }
+          ]}
         />
+        <SearchField label={t('archive.searchPlaceholder')} value={search} onChange={setSearch} className="flex-1" />
       </div>
 
       {visibleIds.length > 0 && (
-        <div className="sticky top-16 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-slate-200 bg-white/95 px-4 py-2.5 shadow-sm backdrop-blur dark:border-slate-700 dark:bg-slate-900/95">
-          <label className="flex cursor-pointer items-center gap-2.5 py-1 text-sm font-semibold text-slate-700 dark:text-slate-200">
+        <div
+          className={cn(
+            'sticky top-16 z-10 flex min-h-[3.25rem] flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-4 py-2 shadow-sm backdrop-blur transition-colors duration-200',
+            chosen.length > 0
+              ? 'border-navy-300 bg-navy-50/95 dark:border-gold-500/50 dark:bg-slate-800/95'
+              : 'border-slate-200 bg-white/95 dark:border-slate-700 dark:bg-slate-900/95'
+          )}
+        >
+          <label className="flex min-h-8 [@media(pointer:coarse)]:min-h-10 cursor-pointer items-center gap-2.5 text-sm font-semibold tabular-nums text-slate-700 dark:text-slate-200">
             <input
               ref={selectAllRef}
               type="checkbox"
@@ -189,43 +198,40 @@ export function ArchivePage() {
             />
             {chosen.length > 0 ? fillTemplate(t('archive.selectedCount'), { n: chosen.length }) : t('archive.selectAll')}
           </label>
+          {/* What can be done appears with the first tick */}
           {chosen.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setSelected(new Set())}
-              className="text-xs font-medium text-navy-600 hover:underline dark:text-gold-400"
-            >
-              {t('archive.clearSelection')}
-            </button>
+            <div className="flex flex-1 origin-left animate-menu-in items-center gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
+                <X className="h-4 w-4" /> {t('archive.clearSelection')}
+              </Button>
+              <span className="flex-1" />
+              <Button variant="outline" size="sm" disabled={busy} onClick={restore}>
+                <ArchiveRestore className="h-4 w-4" /> {t('archive.restore')}
+              </Button>
+              <Button variant="danger" size="sm" disabled={busy} onClick={() => setConfirmDelete(true)}>
+                <Trash2 className="h-4 w-4" /> {t('archive.delete')}
+              </Button>
+            </div>
           )}
-          <div className="flex-1" />
-          <Button variant="outline" size="sm" disabled={!chosen.length || busy} onClick={restore}>
-            <ArchiveRestore className="h-4 w-4" /> {t('archive.restore')}
-          </Button>
-          <Button variant="danger" size="sm" disabled={!chosen.length || busy} onClick={() => setConfirmDelete(true)}>
-            <Trash2 className="h-4 w-4" /> {t('archive.delete')}
-          </Button>
         </div>
       )}
 
       {active.isLoading ? (
-        <Spinner />
+        <ListSkeleton rows={3} />
       ) : active.error && isArchiveSchemaMissing(active.error as { code?: string; message?: string; details?: string }) ? (
         <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
           {t('archive.needsSetup')}
         </p>
-      ) : active.error ? (
-        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-          {t('errors.loadFailed')}
-        </p>
+      ) : !active.data ? (
+        <LoadProblem onRetry={active.refetch} />
       ) : visibleIds.length === 0 ? (
         <EmptyState
           icon={FolderArchive}
           message={term ? t('common.noResults') : t(isEvents ? 'archive.emptyEvents' : 'archive.emptyRequests')}
-          action={term ? undefined : <p className="max-w-sm px-4 text-xs text-slate-400 dark:text-slate-500">{t('archive.emptyHint')}</p>}
+          action={term ? undefined : <p className="max-w-sm px-4 text-xs text-slate-500 dark:text-slate-400">{t('archive.emptyHint')}</p>}
         />
       ) : (
-        <ul className="grid gap-2.5">
+        <ul key={tab} className="grid animate-page-in gap-2.5">
           {isEvents
             ? visibleEvents.map((event) => (
                 <ArchivedEventRow key={event.id} event={event} checked={selected.has(event.id)} onToggle={() => toggle(event.id)} />
@@ -255,36 +261,12 @@ export function ArchivePage() {
   );
 }
 
-function TabButton({ active, onClick, icon: Icon, label, count }: {
-  active: boolean; onClick: () => void; icon: LucideIcon; label: string; count: number | undefined;
-}) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={onClick}
-      className={cn(
-        'flex flex-1 items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition-colors sm:flex-none',
-        active ? 'bg-navy-800 text-white dark:bg-gold-400 dark:text-navy-900' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-      )}
-    >
-      <Icon className="h-4 w-4" /> {label}
-      {count !== undefined && (
-        <span className={cn('rounded-full px-1.5 text-xs font-bold', active ? 'bg-white/20' : 'bg-slate-100 dark:bg-slate-800')}>
-          {count}
-        </span>
-      )}
-    </button>
-  );
-}
-
 /** "Archived 9 Oct 2026 by Name" */
 function ArchivedLine({ at, by }: { at: string | null; by: { full_name: string } | null }) {
   const { t, lang } = useLanguage();
   if (!at) return null;
   return (
-    <p className="mt-1.5 text-[11px] text-slate-400 dark:text-slate-500">
+    <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
       {t('archive.archivedOn')} {formatDate(at, lang, 'd MMM yyyy')}
       {by?.full_name && <> {t('archive.by')} {by.full_name}</>}
     </p>
@@ -298,12 +280,14 @@ function RowShell({ checked, onToggle, accent, href, children, label }: {
   return (
     <li
       className={cn(
-        'flex items-stretch overflow-hidden rounded-2xl border bg-white shadow-sm transition-colors dark:bg-slate-900',
-        checked ? 'border-navy-400 ring-2 ring-navy-500/20 dark:border-gold-500 dark:ring-gold-400/20' : 'border-slate-200 dark:border-slate-800'
+        'relative flex items-stretch overflow-hidden rounded-2xl border shadow-card transition-[background-color,border-color,box-shadow] duration-200',
+        checked
+          ? 'border-navy-400 bg-navy-50/60 ring-2 ring-navy-500/20 dark:border-gold-500 dark:bg-slate-800/60 dark:ring-gold-400/20'
+          : 'border-slate-200/80 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700'
       )}
-      style={{ borderLeft: `5px solid ${accent}` }}
     >
-      <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 p-3.5 sm:p-4">
+      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5" style={{ backgroundColor: toneOf(accent).solid }} />
+      <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 p-3.5 pl-5 sm:p-4 sm:pl-6">
         <input
           type="checkbox"
           checked={checked}
@@ -317,9 +301,9 @@ function RowShell({ checked, onToggle, accent, href, children, label }: {
         to={href}
         title={t('common.view')}
         aria-label={`${t('common.view')}: ${label}`}
-        className="flex w-11 shrink-0 items-center justify-center border-l border-slate-100 text-slate-400 transition-colors hover:bg-slate-50 hover:text-navy-700 dark:border-slate-800 dark:hover:bg-slate-800 dark:hover:text-gold-300"
+        className="group/open flex w-12 shrink-0 items-center justify-center border-l border-slate-100 text-slate-500 transition-colors hover:bg-slate-50 hover:text-navy-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-navy-500 dark:border-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-gold-300 dark:focus-visible:ring-gold-400"
       >
-        <ChevronRight className="h-5 w-5" />
+        <ChevronRight aria-hidden="true" className="h-5 w-5 transition-transform duration-200 group-hover/open:translate-x-0.5" />
       </Link>
     </li>
   );
@@ -334,7 +318,7 @@ function ArchivedEventRow({ event, checked, onToggle }: { event: ArchivedEvent; 
         <p className="min-w-0 font-bold text-slate-800 dark:text-slate-100">{event.name}</p>
         <div className="flex flex-wrap items-center gap-1.5">
           <CampusBadge campus={event.campus} />
-          <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+          <span className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
             {t('archive.restoresTo')} <EventStatusBadge status={restoreStatus(event)} />
           </span>
         </div>
@@ -372,7 +356,7 @@ function ArchivedRequestRow({ request, dept, checked, onToggle }: {
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
         {dept && (
-          <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: dept.color }}>
+          <span className="inline-flex items-center gap-1.5 font-semibold text-[color:var(--tone-ink)] dark:text-[color:var(--tone-ink-dark)]" style={toneVars(dept.color) as React.CSSProperties}>
             <Icon className="h-3.5 w-3.5" /> {deptName(dept)}
           </span>
         )}

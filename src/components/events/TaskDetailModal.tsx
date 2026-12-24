@@ -6,7 +6,7 @@ import { Button } from '../ui/Button';
 import { Select } from '../ui/Input';
 import { PriorityBadge, TaskStatusBadge } from '../ui/Badge';
 import { RichTextViewer } from '../editor/RichTextViewer';
-import { RichTextEditor } from '../editor/RichTextEditor';
+import { RichTextEditor } from '../editor/LazyRichTextEditor';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { AttachmentSection } from '../attachments/AttachmentSection';
 import { useLanguage } from '../../i18n';
@@ -78,7 +78,7 @@ export function TaskDetailModal({ open, onClose, task, department, eventId, onEd
       <div className="flex items-start gap-2 text-sm">
         <span className="mt-0.5 text-slate-400">{icon}</span>
         <div>
-          <p className="text-xs text-slate-400">{label}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{label}</p>
           <p className="font-medium text-slate-700 dark:text-slate-200"><LinkifiedText text={value} /></p>
         </div>
       </div>
@@ -115,7 +115,7 @@ export function TaskDetailModal({ open, onClose, task, department, eventId, onEd
             <TaskStatusBadge status={task.status} />
             {canUpdate && (
               <div className="ml-auto flex items-center gap-2">
-                <span className="text-xs text-slate-400">{t('myDept.updateStatus')}:</span>
+                <span className="text-xs text-slate-500 dark:text-slate-400">{t('myDept.updateStatus')}:</span>
                 <Select
                   value={task.status}
                   onChange={(e) => changeStatus(e.target.value as TaskStatus)}
@@ -129,7 +129,7 @@ export function TaskDetailModal({ open, onClose, task, department, eventId, onEd
             )}
           </div>
 
-          <div className="grid gap-3 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/60 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/60 sm:grid-cols-2">
             {infoRow(<MapPin className="h-4 w-4" />, t('tasks.workLocation'), task.work_location)}
             {infoRow(<MapPin className="h-4 w-4" />, t('tasks.setupLocation'), task.setup_location)}
             {infoRow(<User className="h-4 w-4" />, t('tasks.assignedStaff'), task.assigned_staff)}
@@ -150,24 +150,24 @@ export function TaskDetailModal({ open, onClose, task, department, eventId, onEd
 
           {!isRichTextEmpty(task.description) && (
             <section>
-              <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">{t('tasks.taskDescription')}</h4>
+              <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{t('tasks.taskDescription')}</h4>
               <RichTextViewer html={task.description} />
             </section>
           )}
 
           {!isRichTextEmpty(task.instructions) && (
             <section>
-              <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">{t('tasks.instructions')}</h4>
+              <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{t('tasks.instructions')}</h4>
               <RichTextViewer html={task.instructions} />
             </section>
           )}
 
           {/* Checklist */}
           <section>
-            <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+            <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
               {t('tasks.checklist')}
               {checklist && checklist.length > 0 && (
-                <span className="ml-2 font-normal normal-case text-slate-400">
+                <span className="ml-2 font-normal normal-case text-slate-500 dark:text-slate-400">
                   {checklist.filter((c) => c.is_done).length}/{checklist.length}
                 </span>
               )}
@@ -184,11 +184,11 @@ export function TaskDetailModal({ open, onClose, task, department, eventId, onEd
                     }
                     className="h-4 w-4 rounded border-slate-300 text-navy-700 accent-navy-700 dark:accent-gold-400"
                   />
-                  <span className={cn('flex-1 text-sm', item.is_done && 'text-slate-400 line-through')}>{item.label}</span>
+                  <span className={cn('flex-1 text-sm', item.is_done && 'text-slate-500 dark:text-slate-400 line-through')}>{item.label}</span>
                   {canUpdate && (
                     <button
                       onClick={() => removeItem.mutate(item.id)}
-                      className="rounded p-1 text-slate-300 opacity-0 transition-opacity hover:text-red-500 group-hover:opacity-100"
+                      className="rounded p-1 text-slate-400 opacity-0 transition-opacity hover:text-red-500 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 group-hover:opacity-100 [@media(hover:none)]:p-2 [@media(hover:none)]:opacity-100"
                       aria-label={t('common.remove')}
                     >
                       <X className="h-3.5 w-3.5" />
@@ -215,7 +215,7 @@ export function TaskDetailModal({ open, onClose, task, department, eventId, onEd
 
           {/* Department notes */}
           <section>
-            <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">
+            <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
               {t('tasks.departmentNotes')}
             </h4>
             {canUpdate ? (
@@ -247,7 +247,7 @@ export function TaskDetailModal({ open, onClose, task, department, eventId, onEd
 
           {/* Attachments */}
           <section>
-            <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">{t('common.attachments')}</h4>
+            <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{t('common.attachments')}</h4>
             <AttachmentSection entityType="event_task" entityId={task.id} canManage={isEventsTeam} compact />
           </section>
         </div>

@@ -1,14 +1,17 @@
 import { ContextMenu } from '../ui/ContextMenu';
-import { useState } from 'react';
+import { useId, useState, type CSSProperties } from 'react';
 import {
-  Bell, ChevronDown, ClipboardPaste, Clock, Copy, CopyPlus, ListPlus, Pencil, Plus, Trash2
+  Bell, ChevronDown, ClipboardPaste, Clock, Copy, CopyPlus, ListPlus, MoreHorizontal, Pencil, Plus, Trash2
 } from 'lucide-react';
 import { departmentIcon, TASK_STATUS_DOTS } from '../../lib/constants';
 import { useLanguage } from '../../i18n';
-import { cn, formatTime } from '../../lib/utils';
+import { jobCount } from '../../lib/jobCount';
+import { TONE_CHIP, toneVars } from '../../lib/tone';
+import { cn, fillTemplate, formatTime, readableTextColor } from '../../lib/utils';
 import { parseClipboardTable } from '../../lib/grid';
 import { useTaskClipboard } from '../../lib/taskClipboard';
 import type { Department, EventTask } from '../../types';
+import { ProgressBar } from '../ui/Progress';
 
 interface DepartmentSectionProps {
   department: Department;
@@ -48,9 +51,8 @@ export function DepartmentSection({
   const [adding, setAdding] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const Icon = departmentIcon(department.icon);
-
-  const done = tasks.filter((task) => task.status === 'completed').length;
-  const progress = tasks.length > 0 ? Math.round((done / tasks.length) * 100) : 0;
+  const listId = useId();
+  const { done, total } = jobCount(tasks);
 
   const submitQuickAdd = async () => {
     const title = quickTitle.trim();
@@ -81,7 +83,9 @@ export function DepartmentSection({
   };
 
   const rowAction =
-    'rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-200 hover:text-navy-700 dark:hover:bg-slate-700 dark:hover:text-gold-300';
+    'rounded-md p-1 text-slate-500 transition-colors hover:bg-slate-200 hover:text-navy-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-gold-300 dark:focus-visible:ring-gold-400';
+  const headAction =
+    'shrink-0 rounded-lg p-1.5 text-slate-500 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:text-slate-400 dark:focus-visible:ring-gold-400 [@media(pointer:coarse)]:p-2.5';
 
   return (
     <section
@@ -99,63 +103,83 @@ export function DepartmentSection({
         if (taskId) onDropTask(taskId);
       }}
       className={cn(
-        'flex flex-col overflow-hidden rounded-2xl border bg-white shadow-sm transition-all dark:bg-slate-900',
+        'flex flex-col overflow-hidden rounded-2xl border bg-white shadow-card transition-[border-color,box-shadow] duration-200 dark:bg-slate-900',
         dragOver
           ? 'border-gold-400 ring-2 ring-gold-300/60'
-          : 'border-slate-200 dark:border-slate-800'
+          : 'border-slate-200/80 dark:border-slate-800'
       )}
-      style={{ borderTopWidth: 4, borderTopColor: department.color }}
       title={canEdit ? t('tasks.dragHint') : undefined}
     >
-      <header className="flex select-none items-center gap-2 px-3 py-3">
-        <span
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
-          style={{ backgroundColor: `${department.color}1c`, color: department.color }}
-        >
-          <Icon className="h-4 w-4" />
-        </span>
-        <div className="min-w-0 flex-1 cursor-pointer" onClick={() => setCollapsed((v) => !v)}>
-          <h3 className="truncate text-[13px] font-bold text-slate-800 dark:text-slate-100">{deptName(department)}</h3>
-          <div className="mt-0.5 flex items-center gap-1.5">
-            <div className="h-1 w-16 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-              <div className="h-full rounded-full" style={{ width: `${progress}%`, backgroundColor: department.color }} />
-            </div>
-            <span className="text-[11px] text-slate-400">{done}/{tasks.length}</span>
-          </div>
-        </div>
+      <span aria-hidden="true" className="h-1 shrink-0" style={{ backgroundColor: department.color }} />
+      <header className="flex select-none items-center gap-1 px-3 py-2.5">
+        <h3 className="min-w-0 flex-1">
+          <button
+            type="button"
+            aria-expanded={!collapsed}
+            aria-controls={listId}
+            onClick={() => setCollapsed((v) => !v)}
+            className="flex w-full items-center gap-2.5 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:focus-visible:ring-gold-400"
+          >
+            <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-xl', TONE_CHIP)} style={toneVars(department.color) as CSSProperties}>
+              <Icon aria-hidden="true" className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="line-clamp-2 text-[13px] font-bold leading-tight text-slate-800 dark:text-slate-100">{deptName(department)}</span>
+              <span className="mt-1 flex items-center gap-2">
+                <ProgressBar
+                  value={done}
+                  max={total}
+                  color={department.color}
+                  size="sm"
+                  label={fillTemplate(t('events.jobsDoneOf'), { done, total })}
+                  className="w-16"
+                />
+                <span aria-hidden="true" className="text-[11px] font-semibold tabular-nums text-slate-500 dark:text-slate-400">{done}/{total}</span>
+              </span>
+            </span>
+          </button>
+        </h3>
         {canEdit && (
           <>
             <button
+              type="button"
               onClick={() => onNotify(department.id)}
               title={t('events.notify')}
-              className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-gold-50 hover:text-gold-600 dark:hover:bg-gold-950/40"
+              aria-label={`${t('events.notify')}: ${deptName(department)}`}
+              className={cn(headAction, 'hover:bg-gold-50 hover:text-gold-700 dark:hover:bg-gold-950/40 dark:hover:text-gold-300')}
             >
               <Bell className="h-4 w-4" />
             </button>
             <button
+              type="button"
               onClick={() => onAddTask(department.id)}
               title={t('tasks.detailedTask')}
-              className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              aria-label={`${t('tasks.detailedTask')}: ${deptName(department)}`}
+              className={cn(headAction, 'hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-100')}
             >
               <ListPlus className="h-4 w-4" />
             </button>
           </>
         )}
+        {/* For the mouse: the name beside it is the button that says so */}
         <button
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
           onClick={() => setCollapsed((v) => !v)}
-          className="rounded-lg p-1 text-slate-400"
-          aria-label={collapsed ? 'Expand' : 'Collapse'}
+          title={t('events.foldDepartment')}
+          className={cn(headAction, 'hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-100')}
         >
-          <ChevronDown className={cn('h-4 w-4 transition-transform', collapsed && '-rotate-90')} />
+          <ChevronDown className={cn('h-4 w-4 transition-transform duration-200', collapsed && '-rotate-90')} />
         </button>
       </header>
 
       {!collapsed && (
-        <div className="flex flex-1 flex-col border-t border-slate-100 dark:border-slate-800">
+        <div id={listId} className="flex flex-1 animate-fade-in flex-col border-t border-slate-100 dark:border-slate-800">
           {tasks.length === 0 ? (
-            <p className="px-3 py-4 text-xs italic text-slate-400">{t('events.noTasksDept')}</p>
+            <p className="px-3 py-4 text-xs italic text-slate-500 dark:text-slate-400">{t('events.noTasksDept')}</p>
           ) : (
-            <ol className="flex-1 divide-y divide-slate-50 dark:divide-slate-800/60">
+            <ol className="flex-1 divide-y divide-slate-100 dark:divide-slate-800/60">
               {tasks.map((task, index) => (
                 <li
                   key={task.id}
@@ -173,27 +197,28 @@ export function DepartmentSection({
                   }}
                   onClick={() => onOpenTask(task)}
                   className={cn(
-                    'group flex cursor-pointer items-start gap-2 px-3 py-2 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60',
+                    'group relative flex animate-page-in cursor-pointer items-start gap-2 px-3 py-2 transition-colors hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-navy-500 dark:hover:bg-slate-800/60 dark:focus-visible:bg-slate-800/60 dark:focus-visible:ring-gold-400',
                     canEdit && 'active:cursor-grabbing'
                   )}
                 >
-                  <span className="w-4 shrink-0 pt-px text-right text-xs font-bold text-slate-300 dark:text-slate-600">
+                  <span className="w-4 shrink-0 pt-px text-right text-xs font-bold tabular-nums text-slate-500 dark:text-slate-400">
                     {index + 1}.
                   </span>
                   <span className="min-w-0 flex-1">
                     <span
                       className={cn(
-                        'block text-[13px] leading-snug text-slate-700 dark:text-slate-200',
-                        (task.status === 'completed' || task.status === 'cancelled') &&
-                          'text-slate-400 line-through dark:text-slate-500'
+                        'block text-[13px] leading-snug [overflow-wrap:anywhere]',
+                        task.status === 'completed' || task.status === 'cancelled'
+                          ? 'text-slate-500 line-through decoration-slate-400/70 dark:text-slate-400'
+                          : 'text-slate-800 dark:text-slate-100'
                       )}
                     >
                       {task.title}
                     </span>
                     {(task.start_time || task.assigned_staff) && (
-                      <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400">
+                      <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500 dark:text-slate-400">
                         {task.start_time && (
-                          <span className="inline-flex items-center gap-0.5">
+                          <span className="inline-flex items-center gap-0.5 tabular-nums">
                             <Clock className="h-3 w-3" /> {formatTime(task.start_time, lang)}
                           </span>
                         )}
@@ -214,7 +239,8 @@ export function DepartmentSection({
                     </span>
                   )}
                   {canEdit && (
-                    <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                    // Laid over the end of the row while it is pointed at, so the name of the job keeps the width
+                    <span className="pointer-events-none absolute right-7 top-1 flex items-center gap-0.5 rounded-lg bg-white p-0.5 opacity-0 shadow-card ring-1 ring-slate-200 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 dark:bg-slate-900 dark:ring-slate-700 [@media(hover:none)]:hidden">
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
@@ -251,7 +277,7 @@ export function DepartmentSection({
                           onDeleteTask(task);
                         }}
                         title={t('common.delete')}
-                        className="rounded-md p-1 text-slate-400 hover:bg-red-100 hover:text-red-600 dark:hover:bg-red-950/50"
+                        className="rounded-md p-1 text-slate-500 transition-colors hover:bg-red-100 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 dark:text-slate-300 dark:hover:bg-red-950/50"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -261,7 +287,25 @@ export function DepartmentSection({
                     className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full"
                     style={{ backgroundColor: TASK_STATUS_DOTS[task.status] }}
                     title={t(`taskStatus.${task.status}`)}
-                  />
+                  >
+                    <span className="sr-only">{t(`taskStatus.${task.status}`)}</span>
+                  </span>
+                  {/* Without a pointer to hover with, one button that opens the same menu as a right click */}
+                  {canEdit && (
+                    <button
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-label={`${t('common.actions')}: ${task.title}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const box = e.currentTarget.getBoundingClientRect();
+                        setContext({ x: box.right - 288, y: box.bottom, task });
+                      }}
+                      className="-my-1.5 -mr-2 hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-500 active:bg-slate-200 dark:text-slate-300 dark:active:bg-slate-700 [@media(hover:none)]:flex"
+                    >
+                      <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
+                    </button>
+                  )}
                 </li>
               ))}
             </ol>
@@ -298,8 +342,8 @@ export function DepartmentSection({
               <button
                 onClick={submitQuickAdd}
                 disabled={adding || !quickTitle.trim()}
-                className="shrink-0 rounded-lg p-1.5 text-white transition-all hover:scale-105 disabled:opacity-40"
-                style={{ backgroundColor: department.color }}
+                className="shrink-0 rounded-lg p-1.5 transition-[opacity,transform] duration-150 hover:scale-105 active:scale-95 disabled:pointer-events-none disabled:opacity-30"
+                style={{ backgroundColor: department.color, color: readableTextColor(department.color) }}
                 aria-label={t('common.add')}
               >
                 <Plus className="h-4 w-4" />

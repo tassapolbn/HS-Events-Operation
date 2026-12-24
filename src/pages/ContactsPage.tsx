@@ -1,17 +1,22 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { BookUser, Mail, Pencil, Phone, Plus, Search, Trash2 } from 'lucide-react';
+import { BookUser, Check, Copy, Mail, Pencil, Phone, Plus, Trash2, type LucideIcon } from 'lucide-react';
+import { useCopy } from '../hooks/useCopy';
 import { useSavedContactMutations, useSavedContacts, type SavedContactInput } from '../hooks/useSavedContacts';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../i18n';
 import { useToast } from '../components/ui/Toast';
+import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { EmptyState } from '../components/ui/EmptyState';
+import { IconButton } from '../components/ui/IconButton';
 import { Input } from '../components/ui/Input';
+import { LoadProblem } from '../components/ui/LoadProblem';
 import { Modal } from '../components/ui/Modal';
-import { Spinner } from '../components/ui/Spinner';
+import { SearchField } from '../components/ui/SearchField';
+import { PageSkeleton } from '../components/ui/Skeleton';
 import { findDuplicate, matchesContact, type SavedContact } from '../lib/savedContacts';
 
 const EMPTY: SavedContactInput = { name: '', role: '', phone: '', email: '' };
@@ -25,7 +30,7 @@ export function ContactsPage() {
   const { t } = useLanguage();
   const { profile, isEventsTeam } = useAuth();
   const { toast } = useToast();
-  const { data, isLoading, isError } = useSavedContacts();
+  const { data, isLoading, refetch } = useSavedContacts();
   const { create, update, remove } = useSavedContactMutations();
   const [searchParams] = useSearchParams();
   const [query, setQuery] = useState(() => searchParams.get('q') ?? '');
@@ -37,6 +42,12 @@ export function ContactsPage() {
   const [editing, setEditing] = useState<SavedContact | 'new' | null>(null);
   const [draft, setDraft] = useState<SavedContactInput>(EMPTY);
   const [toDelete, setToDelete] = useState<SavedContact | null>(null);
+  // A number to call is a link on a phone; at a desk people need it on the clipboard
+  const { copied, copy } = useCopy();
+  const copyDetail = async (text: string, message: string) => {
+    const done = await copy(text);
+    toast(done ? message : t('common.errorGeneric'), done ? 'success' : 'error');
+  };
 
   const list = data ?? [];
   const shown = list.filter((item) => matchesContact(item, query));
@@ -60,89 +71,69 @@ export function ContactsPage() {
     }
   };
 
-  if (isLoading) return <Spinner />;
+  if (isLoading) return <PageSkeleton />;
 
   return (
-    <div className="animate-fade-in space-y-5">
+    <div className="animate-page-in space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-navy-800 dark:text-white lg:text-3xl">{t('contacts.title')}</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">{t('contacts.subtitle')}</p>
         </div>
-        {isEventsTeam && !isError && (
-          <Button variant="gold" size="sm" onClick={() => openEditor('new')}>
+        {isEventsTeam && data && (
+          <Button variant="gold" onClick={() => openEditor('new')}>
             <Plus className="h-4 w-4" /> {t('contacts.add')}
           </Button>
         )}
       </div>
 
-      {isError ? (
-        <EmptyState icon={BookUser} message={t('contacts.notReady')} />
+      {!data ? (
+        <LoadProblem onRetry={refetch} />
       ) : (
         <>
-          <div className="relative max-w-md">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t('contacts.searchPlaceholder')}
-              aria-label={t('contacts.searchPlaceholder')}
-              className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm focus:border-navy-500 focus:outline-none focus:ring-2 focus:ring-navy-500/20 dark:border-slate-700 dark:bg-slate-900"
-            />
-          </div>
+          <SearchField label={t('contacts.searchPlaceholder')} value={query} onChange={setQuery} className="sm:max-w-md" />
 
           {list.length === 0 ? (
             <EmptyState icon={BookUser} message={t('contacts.empty')} />
           ) : shown.length === 0 ? (
-            <p className="py-8 text-center text-sm text-slate-400">{t('common.noResults')}</p>
+            <EmptyState icon={BookUser} message={t('common.noResults')} />
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {shown.map((item) => (
-                <Card key={item.id} className="p-4">
-                  <div className="flex items-start gap-3" data-saved-contact={item.id}>
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-navy-100 text-sm font-bold text-navy-800 dark:bg-navy-800 dark:text-gold-300">
-                      {item.name.trim().charAt(0).toUpperCase()}
-                    </span>
+            <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {shown.map((item, i) => (
+                <Card key={item.id} style={{ animationDelay: `${Math.min(i, 7) * 40}ms` }} className="animate-page-in overflow-hidden">
+                  <div className="flex items-center gap-3 p-4 pr-3" data-saved-contact={item.id}>
+                    <Avatar name={item.name} />
                     <div className="min-w-0 flex-1">
-                      <p className="break-words font-semibold text-slate-800 dark:text-slate-100">{item.name}</p>
-                      {item.role && <p className="text-xs text-slate-500 dark:text-slate-400">{item.role}</p>}
-                      <div className="mt-1.5 space-y-1 text-sm">
-                        {item.phone && (
-                          <a href={`tel:${item.phone.replace(/\s+/g, '')}`} className="flex items-center gap-1.5 text-navy-700 hover:underline dark:text-gold-300">
-                            <Phone className="h-3.5 w-3.5 shrink-0" /> <span className="tabular-nums">{item.phone}</span>
-                          </a>
-                        )}
-                        {item.email && (
-                          <a href={`mailto:${item.email}`} className="flex items-center gap-1.5 break-all text-navy-700 hover:underline dark:text-gold-300">
-                            <Mail className="h-3.5 w-3.5 shrink-0" /> {item.email}
-                          </a>
-                        )}
-                      </div>
+                      <p className="break-words font-bold leading-snug text-slate-900 dark:text-white">{item.name}</p>
+                      {item.role && <p className="mt-0.5 text-[0.8125rem] leading-snug text-slate-500 dark:text-slate-400">{item.role}</p>}
                     </div>
                     {isEventsTeam && (
-                      <div className="flex shrink-0 flex-col gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEditor(item)}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-navy-700 dark:hover:bg-slate-800 dark:hover:text-gold-300"
-                          title={t('common.edit')}
-                          aria-label={`${t('common.edit')} ${item.name}`}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setToDelete(item)}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950"
-                          title={t('common.delete')}
-                          aria-label={`${t('common.delete')} ${item.name}`}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                      <div className="flex shrink-0 self-start">
+                        <IconButton icon={Pencil} label={`${t('common.edit')} ${item.name}`} onClick={() => openEditor(item)} />
+                        <IconButton icon={Trash2} tone="danger" label={`${t('common.delete')} ${item.name}`} onClick={() => setToDelete(item)} />
                       </div>
                     )}
                   </div>
+                  {item.phone && (
+                    <ContactLine
+                      icon={Phone}
+                      href={`tel:${item.phone.replace(/\s+/g, '')}`}
+                      text={item.phone}
+                      copyLabel={`${t('contacts.copyPhone')}: ${item.phone}`}
+                      copied={copied === item.phone}
+                      onCopy={() => void copyDetail(item.phone, t('contacts.phoneCopied'))}
+                    />
+                  )}
+                  {item.email && (
+                    <ContactLine
+                      icon={Mail}
+                      href={`mailto:${item.email}`}
+                      text={item.email}
+                      copyLabel={`${t('contacts.copyEmail')}: ${item.email}`}
+                      copied={copied === item.email}
+                      onCopy={() => void copyDetail(item.email, t('contacts.emailCopied'))}
+                    />
+                  )}
                 </Card>
               ))}
             </div>
@@ -198,7 +189,7 @@ export function ContactsPage() {
             value={draft.email}
             onChange={(event) => setDraft({ ...draft, email: event.target.value })}
           />
-          <p className="text-xs text-slate-400">{t('contacts.editHint')}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{t('contacts.editHint')}</p>
         </div>
       </Modal>
 
@@ -218,6 +209,31 @@ export function ContactsPage() {
         message={t('contacts.deleteHint')}
         confirmLabel={t('common.delete')}
         loading={remove.isPending}
+      />
+    </div>
+  );
+}
+
+/** A number or an address: press it to call or write, or copy it */
+function ContactLine({ icon: Icon, href, text, copyLabel, copied, onCopy }: {
+  icon: LucideIcon; href: string; text: string; copyLabel: string; copied: boolean; onCopy: () => void;
+}) {
+  return (
+    <div className="flex items-center border-t border-slate-100 pr-3 dark:border-slate-800">
+      <a
+        href={href}
+        className="group/line flex min-h-11 min-w-0 flex-1 items-center gap-3 py-2 pl-4 pr-2 text-sm font-semibold text-navy-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-navy-500 dark:text-gold-300 dark:hover:bg-slate-800/50 dark:focus-visible:ring-gold-400"
+      >
+        <span className="flex w-11 shrink-0 justify-center"><Icon aria-hidden="true" className="h-4 w-4 text-slate-400 transition-colors group-hover/line:text-current" /></span>
+        <span className="min-w-0 break-words tabular-nums [overflow-wrap:anywhere]">{text}</span>
+      </a>
+      <IconButton
+        key={copied ? 'copied' : 'copy'}
+        icon={copied ? Check : Copy}
+        label={copyLabel}
+        tone={copied ? 'good' : 'plain'}
+        onClick={onCopy}
+        className={copied ? 'animate-tick-pop' : undefined}
       />
     </div>
   );

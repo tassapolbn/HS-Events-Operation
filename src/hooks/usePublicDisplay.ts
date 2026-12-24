@@ -1,22 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { retryFailed } from '../lib/loadState';
 import type { Campus, DisplayDepartment, DisplayEvent, DisplayRequest, TaskStatus } from '../types';
 
 /**
  * The board no longer polls. useDisplayLiveUpdates reloads these queries when
  * the database reports a change, and once an hour as a safety net, so they are
- * never fetched again just because time passed or the window was clicked.
+ * never fetched again just because time passed or the window was clicked. Only
+ * a read that failed is tried again by itself, until it works.
  */
 const LIVE_QUERY = {
   staleTime: 60 * 60_000,
   refetchOnWindowFocus: false,
-  refetchOnReconnect: false
+  refetchOnReconnect: false,
+  refetchInterval: retryFailed
 } as const;
 
 export function useDisplayDepartments() {
   return useQuery({
     queryKey: ['display', 'departments'],
     staleTime: 1000 * 60 * 30,
+    refetchInterval: retryFailed,
     queryFn: async (): Promise<DisplayDepartment[]> => {
       const { data, error } = await supabase.rpc('public_display_departments');
       if (error) throw error;

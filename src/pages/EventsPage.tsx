@@ -1,32 +1,39 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { CalendarDays, MapPin, Plus, Search, SlidersHorizontal, ClipboardList } from 'lucide-react';
+import { ClipboardList, Plus, SlidersHorizontal } from 'lucide-react';
 import { useEvents, type EventFilters } from '../hooks/useEvents';
 import { useArchiveMutations } from '../hooks/useArchive';
 import { useDepartments } from '../hooks/useDepartments';
 import { useDebounce } from '../hooks/useDebounce';
-import { useLanguage } from '../i18n';
+import { useLanguage, type TKey } from '../i18n';
 import { useAuth } from '../contexts/AuthContext';
 import { useCampus } from '../contexts/CampusContext';
 import { useToast } from '../components/ui/Toast';
-import { Button } from '../components/ui/Button';
+import { Button, LinkButton } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Select, Input } from '../components/ui/Input';
-import { EventStatusBadge } from '../components/ui/Badge';
-import { CampusBadge } from '../components/ui/CampusBadge';
 import { EmptyState } from '../components/ui/EmptyState';
-import { Spinner } from '../components/ui/Spinner';
+import { ListHeading } from '../components/ui/ListHeading';
+import { LoadProblem } from '../components/ui/LoadProblem';
+import { SearchField } from '../components/ui/SearchField';
+import { ListSkeleton } from '../components/ui/Skeleton';
+import { EventCard } from '../components/events/EventCard';
 import { ArchiveItemButton, ArchiveSweep, useArchiveFeedback } from '../components/archive/ArchiveControls';
-import { ACTIVE_EVENT_STATUSES, departmentIcon } from '../lib/constants';
+import { ACTIVE_EVENT_STATUSES } from '../lib/constants';
 import { eventArchiveReason, hasArchiveColumns, schoolToday } from '../lib/archive';
-import { cn, formatDateRange } from '../lib/utils';
+import { groupEvents, type EventGroupKey } from '../lib/eventGroups';
 import type { EventStatus } from '../types';
 
+const GROUP_LABEL: Record<EventGroupKey, TKey> = {
+  now: 'events.groupNow',
+  week: 'events.groupWeek',
+  later: 'events.groupLater',
+  past: 'events.groupPast'
+};
+
 export function EventsPage() {
-  const { t, deptName, lang } = useLanguage();
+  const { t, deptName } = useLanguage();
   const { isEventsTeam } = useAuth();
   const { campusFilter } = useCampus();
-  const navigate = useNavigate();
   const { data: departments } = useDepartments();
 
   const [search, setSearch] = useState('');
@@ -53,8 +60,9 @@ export function EventsPage() {
     [debouncedSearch, status, departmentId, dateFrom, dateTo, debouncedStaff, campusFilter]
   );
 
-  const { data: events, isLoading } = useEvents(filters);
-  const hasFilters = !!(status || departmentId || dateFrom || dateTo || staff);
+  const { data: events, isLoading, refetch } = useEvents(filters);
+  const filterCount = [status, departmentId, dateFrom, dateTo, staff].filter(Boolean).length;
+  const hasFilters = filterCount > 0;
 
   const { toast } = useToast();
   const report = useArchiveFeedback();
@@ -71,6 +79,8 @@ export function EventsPage() {
     [events, today]
   );
   const archivableIds = new Set(archivable.map((item) => item.id));
+  // What is on now first, then what comes next: the order the work happens in
+  const groups = useMemo(() => groupEvents(events ?? [], today), [events, today]);
 
   /** Archive, with Undo putting each event back to the status it had */
   const archive = async (rows: Array<{ id: string; status: EventStatus }>) => {
@@ -95,38 +105,28 @@ export function EventsPage() {
   };
 
   return (
-    <div className="animate-fade-in space-y-5">
+    <div className="animate-page-in space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-extrabold tracking-tight text-navy-800 dark:text-white lg:text-3xl">{t('events.title')}</h1>
         {isEventsTeam && (
           <div className="flex flex-wrap items-center gap-2">
             <ArchiveSweep kind="events" items={archivable} onArchive={() => archive(archivable)} busy={archiveEvents.isPending} />
-            <Link to="/events/new">
-              <Button variant="gold"><Plus className="h-4 w-4" /> {t('events.newEvent')}</Button>
-            </Link>
+            <LinkButton to="/events/new" variant="gold"><Plus className="h-4 w-4" /> {t('events.newEvent')}</LinkButton>
           </div>
         )}
       </div>
 
       {/* Search + filter toggle */}
       <div className="flex flex-wrap gap-2">
-        <div className="relative min-w-[220px] flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t('events.searchPlaceholder')}
-            className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3 text-sm focus:border-navy-500 focus:outline-none focus:ring-2 focus:ring-navy-500/20 dark:border-slate-700 dark:bg-slate-900"
-          />
-        </div>
-        <Button variant={showFilters || hasFilters ? 'primary' : 'outline'} onClick={() => setShowFilters((v) => !v)}>
-          <SlidersHorizontal className="h-4 w-4" /> {t('common.filters')}
+        <SearchField label={t('events.searchPlaceholder')} value={search} onChange={setSearch} className="min-w-[220px] flex-1" />
+        <Button variant={showFilters || hasFilters ? 'primary' : 'outline'} onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters}>
+          <SlidersHorizontal className="h-4 w-4" /> {t('common.filters')}{hasFilters && ` · ${filterCount}`}
         </Button>
       </div>
 
       {showFilters && (
         <Card className="animate-slide-up p-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Select label={t('common.status')} value={status} onChange={(e) => setStatus(e.target.value)}>
               <option value="">{t('common.all')}</option>
               {ACTIVE_EVENT_STATUSES.map((s) => <option key={s} value={s}>{t(`eventStatus.${s}`)}</option>)}
@@ -140,7 +140,7 @@ export function EventsPage() {
             <Input label={t('events.assignedStaff')} value={staff} onChange={(e) => setStaff(e.target.value)} />
           </div>
           {hasFilters && (
-            <button onClick={clearFilters} className="mt-3 text-xs font-medium text-navy-600 hover:underline dark:text-gold-400">
+            <button type="button" onClick={clearFilters} className="relative mt-3 rounded text-xs font-semibold text-navy-700 underline-offset-2 before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:text-gold-400">
               {t('common.clearFilters')}
             </button>
           )}
@@ -148,71 +148,46 @@ export function EventsPage() {
       )}
 
       {isLoading ? (
-        <Spinner />
-      ) : !events || events.length === 0 ? (
+        <ListSkeleton />
+      ) : !events ? (
+        <LoadProblem onRetry={refetch} />
+      ) : events.length === 0 ? (
         <EmptyState
           icon={ClipboardList}
           message={hasFilters || search ? t('common.noResults') : t('events.noEvents')}
           action={
             isEventsTeam && !hasFilters && !search ? (
-              <Link to="/events/new"><Button size="sm" variant="gold"><Plus className="h-4 w-4" /> {t('events.newEvent')}</Button></Link>
+              <LinkButton to="/events/new" size="sm" variant="gold"><Plus className="h-4 w-4" /> {t('events.newEvent')}</LinkButton>
             ) : undefined
           }
         />
       ) : (
-        <div className="grid gap-3">
-          {events.map((event) => {
-            const deptSummary = (departments ?? []).map((dept) => {
-              const tasks = event.event_tasks.filter((task) => task.department_id === dept.id);
-              return { dept, total: tasks.length, done: tasks.filter((task) => task.status === 'completed').length };
-            }).filter((x) => x.total > 0);
+        <div className="space-y-6">
+          {groups.map((group, groupIndex) => {
+            const before = groups.slice(0, groupIndex).reduce((sum, item) => sum + item.events.length, 0);
             return (
-              <Card key={event.id} onClick={() => navigate(`/events/${event.id}`)} className="p-4 sm:p-5" style={{ borderLeft: `5px solid ${event.header_color || '#1a3c5e'}` }}>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="text-base font-bold text-slate-800 dark:text-slate-100">{event.name}</h3>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-                      <span className="inline-flex items-center gap-1.5">
-                        <CalendarDays className="h-3.5 w-3.5" /> {formatDateRange(event.event_date, event.end_date, lang)}
-                      </span>
-                      {event.location && (
-                        <span className="inline-flex items-center gap-1.5">
-                          <MapPin className="h-3.5 w-3.5" /> {event.location}
-                        </span>
-                      )}
-                      <span className="text-slate-400">{t(`categories.${event.category}` as never)}</span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <CampusBadge campus={event.campus} />
-                    <EventStatusBadge status={event.status} />
-                    {isEventsTeam && archivableIds.has(event.id) && (
-                      <ArchiveItemButton
-                        label={`${t('archive.archive')}: ${event.name}`}
-                        disabled={archiveEvents.isPending}
-                        onArchive={() => archive([{ id: event.id, status: event.status }])}
-                      />
-                    )}
-                  </div>
-                </div>
-                {deptSummary.length > 0 && (
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {deptSummary.map(({ dept, total, done }) => {
-                      const Icon = departmentIcon(dept.icon);
-                      return (
-                        <span
-                          key={dept.id}
-                          className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold text-white')}
-                          style={{ backgroundColor: dept.color }}
-                          title={deptName(dept)}
-                        >
-                          <Icon className="h-3 w-3" /> {done}/{total}
-                        </span>
-                      );
-                    })}
-                  </div>
-                )}
-              </Card>
+              <section key={group.key} data-event-group={group.key} className="space-y-3">
+                <ListHeading label={t(GROUP_LABEL[group.key])} count={group.events.length} live={group.key === 'now'} />
+                {group.events.map((event, i) => (
+                  <EventCard
+                    key={event.id}
+                    event={event}
+                    departments={departments ?? []}
+                    today={today}
+                    index={before + i}
+                    quiet={group.key === 'past'}
+                    actions={
+                      isEventsTeam && archivableIds.has(event.id) ? (
+                        <ArchiveItemButton
+                          label={`${t('archive.archive')}: ${event.name}`}
+                          disabled={archiveEvents.isPending}
+                          onArchive={() => archive([{ id: event.id, status: event.status }])}
+                        />
+                      ) : undefined
+                    }
+                  />
+                ))}
+              </section>
             );
           })}
         </div>

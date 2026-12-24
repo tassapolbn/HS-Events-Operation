@@ -224,7 +224,7 @@ export function AnnouncementsManager({ open, onClose }: { open: boolean; onClose
               <Plus className="h-4 w-4" /> {t('announcements.new')}
             </Button>
             {items.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-400 dark:border-slate-700">
+              <p className="rounded-xl border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-500 dark:text-slate-400 dark:border-slate-700">
                 {t('announcements.empty')}
               </p>
             ) : (
@@ -288,7 +288,7 @@ export function AnnouncementsManager({ open, onClose }: { open: boolean; onClose
                 })}
               </ul>
             )}
-            <p className="text-xs text-slate-400">{t('announcements.endedHint')}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">{t('announcements.endedHint')}</p>
           </div>
         )}
       </Modal>

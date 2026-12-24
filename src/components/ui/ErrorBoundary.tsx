@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { reportProblem } from '../../lib/problemReporting';
 import { firstLines } from '../../lib/problemLog';
+import { removeBootScreen } from './BootScreen';
 
 interface Props {
   children: ReactNode;
@@ -19,6 +20,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo) {
+    removeBootScreen();
     reportProblem('crash', error, { component: firstLines(info.componentStack, 3) });
   }
 
@@ -26,7 +28,7 @@ export class ErrorBoundary extends Component<Props, State> {
     if (this.state.hasError) {
       return (
         <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-50 p-6 text-center dark:bg-slate-950">
-          <img src="/logo-square-light.png" alt="HeadStart" className="h-16 w-16 object-contain" />
+          <img src="/brand/logo-square-light.png" width={243} height={192} decoding="async" alt="HeadStart" className="h-16 w-16 object-contain" />
           <p className="text-lg font-bold text-navy-800 dark:text-white">Something went wrong</p>
           <p className="max-w-sm text-sm text-slate-500 dark:text-slate-400">
             Please reload the page. If this keeps happening, the database may need the latest update from the deployment guide.

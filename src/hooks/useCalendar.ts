@@ -14,8 +14,8 @@ const EVENT_FIELDS = 'id, name, event_date, end_date, status, campus, location, 
  * falls inside the view is found. The calendar is a record of what happened,
  * so archived events stay on it.
  */
-export function useCalendarData(from: string, to: string, campus?: string) {
-  return useQuery({
+export function calendarQuery(from: string, to: string, campus?: string) {
+  return {
     queryKey: ['calendar', from, to, campus ?? 'ALL'],
     queryFn: async (): Promise<{ events: CalendarEvent[]; sessions: CalendarSession[] }> => {
       const wideFrom = shiftDay(from, -7);
@@ -54,5 +54,13 @@ export function useCalendarData(from: string, to: string, campus?: string) {
       }
       return { events: [...events.values()], sessions };
     }
+  };
+}
+
+export function useCalendarData(from: string, to: string, campus?: string) {
+  return useQuery({
+    ...calendarQuery(from, to, campus),
+    // While other days are read, what is already known of them stays in view. Never another campus's events.
+    placeholderData: (previous, query) => (query?.queryKey[3] === (campus ?? 'ALL') ? previous : undefined)
   });
 }

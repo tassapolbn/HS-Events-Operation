@@ -110,7 +110,7 @@ export function AttachmentSection({ entityType, entityId, canManage, compact }: 
           <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
             {upload.isPending ? t('attachments.uploading') : t('attachments.drop')}
           </p>
-          <p className="text-xs text-slate-400">{t('attachments.hint')}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{t('attachments.hint')}</p>
           <input
             ref={inputRef}
             type="file"
@@ -148,7 +148,7 @@ export function AttachmentSection({ entityType, entityId, canManage, compact }: 
               {kindIcon(attachment.mime_type)}
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-slate-700 dark:text-slate-200">{attachment.file_name}</p>
-                <p className="text-xs text-slate-400">{formatFileSize(attachment.size_bytes)}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{formatFileSize(attachment.size_bytes)}</p>
               </div>
               <button
                 type="button"
@@ -180,7 +180,7 @@ export function AttachmentSection({ entityType, entityId, canManage, compact }: 
           ))}
         </ul>
       ) : (
-        !canManage && <p className="text-sm italic text-slate-400">{t('attachments.noFiles')}</p>
+        !canManage && <p className="text-sm italic text-slate-500 dark:text-slate-400">{t('attachments.noFiles')}</p>
       )}
 
       {/* In-app preview */}
@@ -214,11 +214,11 @@ export function AttachmentSection({ entityType, entityId, canManage, compact }: 
             )}
             {previewKind === 'office' && (
               <div className="w-full">
-                <p className="mb-2 text-center text-xs text-slate-400">{t('attachments.previewNotAvailable')}</p>
+                <p className="mb-2 text-center text-xs text-slate-500 dark:text-slate-400">{t('attachments.previewNotAvailable')}</p>
                 <iframe title={preview.attachment.file_name} src={officeViewerUrl} className="h-[65vh] w-full rounded-xl border border-slate-200 dark:border-slate-700" />
               </div>
             )}
-            {previewKind === 'other' && <p className="text-sm text-slate-400">{t('attachments.previewNotAvailable')}</p>}
+            {previewKind === 'other' && <p className="text-sm text-slate-500 dark:text-slate-400">{t('attachments.previewNotAvailable')}</p>}
           </div>
         )}
       </Modal>

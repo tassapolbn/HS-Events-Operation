@@ -1,7 +1,7 @@
 import { bangkokInput, fromBangkokInput, deadlineBeforeWork, scheduleLabel } from '../lib/requestSchedule';
 import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, FileText, ImagePlus, X } from 'lucide-react';
 import { useRequest, useRequestMutations } from '../hooks/useRequests';
 import { useDepartments } from '../hooks/useDepartments';
@@ -10,11 +10,11 @@ import { useAuth } from '../contexts/AuthContext';
 import { useCampus } from '../contexts/CampusContext';
 import { useLanguage } from '../i18n';
 import { useToast } from '../components/ui/Toast';
-import { Button } from '../components/ui/Button';
+import { Button, LinkButton } from '../components/ui/Button';
 import { Card, CardBody, CardHeader, CardTitle } from '../components/ui/Card';
 import { Input, Select } from '../components/ui/Input';
-import { RichTextEditor } from '../components/editor/RichTextEditor';
-import { Spinner } from '../components/ui/Spinner';
+import { RichTextEditor } from '../components/editor/LazyRichTextEditor';
+import { PageSkeleton } from '../components/ui/Skeleton';
 import { CAMPUSES, CAMPUS_NAMES, PRIORITIES, REQUEST_STATUSES } from '../lib/constants';
 import { supabase } from '../lib/supabase';
 import { ATTACHMENT_CACHE_CONTROL, getSignedUrl } from '../hooks/useAttachments';
@@ -93,7 +93,7 @@ function ExistingPhoto({ attachment, onRemove }: { attachment: Attachment; onRem
       <button
         type="button"
         onClick={onRemove}
-        className="absolute right-1 top-1 rounded-full bg-black/60 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100"
+        className="absolute right-1 top-1 rounded-full bg-black/70 p-1 text-white opacity-0 transition-opacity focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white group-hover:opacity-100 [@media(hover:none)]:p-2 [@media(hover:none)]:opacity-100"
         aria-label="Remove"
       >
         <X className="h-3.5 w-3.5" />
@@ -287,14 +287,12 @@ export function RequestFormPage() {
     }
   };
 
-  if (isEdit && isLoading) return <Spinner />;
+  if (isEdit && isLoading) return <PageSkeleton />;
 
   return (
-    <div className="animate-fade-in mx-auto max-w-3xl space-y-6">
+    <div className="animate-page-in mx-auto max-w-3xl space-y-6">
       <div className="flex items-center gap-3">
-        <Link to={isEdit && id ? `/requests/${id}` : '/requests'}>
-          <Button variant="ghost" size="sm"><ArrowLeft className="h-4 w-4" /> {t('common.back')}</Button>
-        </Link>
+        <LinkButton to={isEdit && id ? `/requests/${id}` : '/requests'} variant="ghost" size="sm"><ArrowLeft className="h-4 w-4" /> {t('common.back')}</LinkButton>
         <h1 className="text-2xl font-extrabold tracking-tight text-navy-800 dark:text-white lg:text-3xl">
           {isEdit ? t('requests.editRequest') : t('requests.newRequest')}
         </h1>
@@ -326,7 +324,7 @@ export function RequestFormPage() {
             />
             <Input label={t('common.location')} {...register('location')} />
             <Input label={t('requests.reference')} {...register('reference')} />
-            <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500 sm:col-span-2">
+            <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300 sm:col-span-2">
               {lang === 'th' ? 'วันลงงาน: ' : 'Posted: '}{existing ? scheduleLabel(existing.created_at, lang) : (lang === 'th' ? 'บันทึกวันที่ปัจจุบันอัตโนมัติเมื่อกดบันทึก' : 'Recorded automatically when you save')}
               <span className="mt-1 block">{lang === 'th' ? 'กรอกวันเวลาปฏิบัติงานด้านล่าง ทุกเวลาเป็นเวลาไทย' : 'Enter the work schedule below. All times are Thailand time.'}</span>
             </div>
@@ -358,7 +356,7 @@ export function RequestFormPage() {
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                 {t('requests.referencePhotos')}
               </label>
-              <p className="text-xs text-slate-400">{t('requests.referencePhotosHint')}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">{t('requests.referencePhotosHint')}</p>
               <div className="flex flex-wrap gap-3">
                 {existingPhotos.map((photo) => (
                   <ExistingPhoto key={photo.id} attachment={photo} onRemove={() => removeAttachment.mutate(photo)} />
@@ -369,7 +367,7 @@ export function RequestFormPage() {
                     <button
                       type="button"
                       onClick={() => removePending(photo.id)}
-                      className="absolute right-1 top-1 rounded-full bg-black/60 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                      className="absolute right-1 top-1 rounded-full bg-black/70 p-1 text-white opacity-0 transition-opacity focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white group-hover:opacity-100 [@media(hover:none)]:p-2 [@media(hover:none)]:opacity-100"
                       aria-label={t('common.remove')}
                     >
                       <X className="h-3.5 w-3.5" />
@@ -428,9 +426,7 @@ export function RequestFormPage() {
         </Card>
 
         <div className="flex justify-end gap-3 pb-8">
-          <Link to={isEdit && id ? `/requests/${id}` : '/requests'}>
-            <Button variant="outline" type="button">{t('common.cancel')}</Button>
-          </Link>
+          <LinkButton to={isEdit && id ? `/requests/${id}` : '/requests'} variant="outline">{t('common.cancel')}</LinkButton>
           <Button type="submit" loading={saving}>
             {t('common.save')}
           </Button>

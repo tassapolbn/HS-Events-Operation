@@ -47,7 +47,7 @@ function ProblemRow({ problem, onClear }: { problem: ClientProblem; onClear: () 
           aria-expanded={open}
         >
           <p className={cn('text-xs font-medium text-slate-700 dark:text-slate-200', !open && 'line-clamp-2')}>{problem.message}</p>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400">
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500 dark:text-slate-400">
             <span>{who}</span>
             <span>{formatDateTime(problem.last_seen, lang)}</span>
             {problem.times > 1 && (
@@ -61,7 +61,7 @@ function ProblemRow({ problem, onClear }: { problem: ClientProblem; onClear: () 
         <button
           type="button"
           onClick={onClear}
-          className="shrink-0 rounded-lg p-1 text-slate-300 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+          className="relative shrink-0 rounded-lg p-1 text-slate-400 transition-colors before:absolute before:-inset-2 before:content-[''] hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           title={t('problems.clearOne')}
           aria-label={t('problems.clearOne')}
         >
@@ -117,7 +117,7 @@ export function ProblemLogCard() {
           <button
             type="button"
             onClick={() => setConfirmAll(true)}
-            className="shrink-0 whitespace-nowrap text-xs font-medium text-navy-600 hover:underline dark:text-gold-400"
+            className="relative before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] shrink-0 whitespace-nowrap rounded text-xs font-semibold text-navy-700 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:text-gold-400"
           >
             {t('problems.clearAll')}
           </button>
@@ -125,7 +125,7 @@ export function ProblemLogCard() {
       </CardHeader>
       <CardBody className="px-4 py-1">
         {problems.length === 0 ? (
-          <p className="py-4 text-center text-sm text-slate-400">{t('problems.none')}</p>
+          <p className="py-4 text-center text-sm text-slate-500 dark:text-slate-400">{t('problems.none')}</p>
         ) : (
           <ul className="divide-y divide-slate-100 dark:divide-slate-800" aria-label={t('problems.title')}>
             {problems.map((problem) => (

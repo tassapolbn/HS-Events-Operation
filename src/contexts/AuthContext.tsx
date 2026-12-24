@@ -10,12 +10,14 @@ interface AuthContextValue {
   /** Events Team or Admin: full edit access */
   isEventsTeam: boolean;
   isAdmin: boolean;
-  /** Takes a username or an email address; both reach the same account */
+  /** Takes a username or an email address; both reach the same account. The error is 'connection' when the server could not be reached, and 'busy' when it asks to wait. */
   signIn: (login: string, password: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+const PROFILE_RETRY_MS = 3000;
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -24,10 +26,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let mounted = true;
+    /** Whose profile is wanted, and whose is on the screen */
+    let wanted: string | null = null;
+    let known: string | null = null;
+    const show = (next: Profile | null) => {
+      known = next?.id ?? null;
+      setProfile(next);
+    };
 
+    /**
+     * Asked again at every token refresh. Without a connection what is known
+     * about this person stays, or a form they are filling in would close under
+     * their hands; the first time it keeps trying until there is an answer.
+     */
     async function loadProfile(userId: string) {
-      const { data } = await supabase.from('profiles').select('*').eq('id', userId).single();
-      if (mounted) setProfile((data as Profile) ?? null);
+      wanted = userId;
+      if (known && known !== userId) show(null);
+      for (;;) {
+        const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).single();
+        if (!mounted || wanted !== userId) return;
+        // An error without a code never reached the database
+        const lost = !!error && !error.code;
+        if (!lost) return show((data as Profile) ?? null);
+        if (known === userId) return;
+        await new Promise((resolve) => setTimeout(resolve, PROFILE_RETRY_MS));
+        if (!mounted || wanted !== userId) return;
+      }
     }
 
     supabase.auth.getSession().then(({ data: { session: current } }) => {
@@ -48,7 +72,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (next?.user) {
         loadProfile(next.user.id);
       } else {
-        setProfile(null);
+        wanted = null;
+        show(null);
       }
     });
 
@@ -66,10 +91,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let email = typed;
     if (!typed.includes('@')) {
       const { data, error: lookupError } = await supabase.rpc('public_email_for_username', { p_username: typed });
+      if (lookupError && !lookupError.code) return { error: 'connection' };
       if (lookupError || !data) return { error: 'invalid' };
       email = data as string;
     }
     const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error?.name === 'AuthRetryableFetchError') return { error: 'connection' };
+    if (error?.status === 429) return { error: 'busy' };
     return { error: error ? error.message : null };
   };
 

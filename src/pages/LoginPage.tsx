@@ -1,8 +1,9 @@
-import { useState, type CSSProperties, type FormEvent } from 'react';
+import { useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { ArrowRight, Monitor } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../i18n';
+import { BrandBackdrop } from '../components/layout/BrandBackdrop';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { supabase } from '../lib/supabase';
@@ -29,8 +30,12 @@ export function LoginPage() {
   const [resetLogin, setResetLogin] = useState('');
   const [resetSent, setResetSent] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
+  const [resetLost, setResetLost] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  /** The card shakes its head once at a wrong password */
+  const [shaking, setShaking] = useState(false);
+  const passwordRef = useRef<HTMLInputElement>(null);
 
   if (!loading && session) return <Navigate to="/" replace />;
 
@@ -40,35 +45,36 @@ export function LoginPage() {
     setSubmitting(true);
     const { error: signInError } = await signIn(email.trim(), password);
     setSubmitting(false);
-    if (signInError) setError(t('auth.invalidCredentials'));
+    if (!signInError) return;
+    // Not the password's fault, so it stays as typed
+    if (signInError === 'connection') return setError(t('auth.noConnection'));
+    if (signInError === 'busy') return setError(t('auth.tooMany'));
+    setError(t('auth.invalidCredentials'));
+    setShaking(true);
+    // Ready to be typed again
+    passwordRef.current?.focus();
+    passwordRef.current?.select();
   };
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-navy-950 px-4 py-10">
-      {/* Ambient warmth: layered depth that frames the card without competing with it */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-        <div className="absolute inset-0 bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800" />
-        <div className="orb-drift absolute -left-28 -top-28 h-[26rem] w-[26rem] rounded-full bg-gold-400/20 blur-3xl" />
-        <div
-          className="orb-drift absolute -bottom-32 -right-20 h-[30rem] w-[30rem] rounded-full bg-navy-400/25 blur-3xl"
-          style={{ animationDelay: '4s' }}
-        />
-        <div className="absolute left-1/2 top-1/4 h-72 w-72 -translate-x-1/2 rounded-full bg-gold-300/10 blur-3xl" />
-      </div>
-
-      <div className="relative w-full max-w-md">
+    <BrandBackdrop>
+      <div className="w-full max-w-md">
         <header className="animate-slide-up text-center" style={rise(0)}>
           <img
-            src="/logo-landscape-dark.png"
+            src="/brand/logo-landscape-dark.png" width={960} height={239} decoding="async"
             alt="HeadStart International School"
             className="mx-auto h-16 w-auto object-contain sm:h-20"
           />
           <p className="mt-3 text-[0.7rem] font-bold uppercase tracking-[0.3em] text-gold-400">{t('app.name')}</p>
         </header>
 
-        {/* Responsible glassmorphism: one clear surface for the one task on this screen */}
+        {/* One clear surface for the one task on this screen */}
+        <div
+          className={shaking ? 'animate-shake' : undefined}
+          onAnimationEnd={(event) => { if (event.target === event.currentTarget) setShaking(false); }}
+        >
         <main
-          className="animate-slide-up mt-6 rounded-3xl border border-white/20 bg-white/95 p-7 shadow-[0_30px_70px_-25px_rgba(0,0,0,0.7)] backdrop-blur-xl sm:p-8 dark:border-white/10 dark:bg-slate-900/90"
+          className="animate-slide-up mt-6 rounded-3xl border border-white/20 bg-white p-6 shadow-[0_30px_70px_-25px_rgba(0,0,0,0.7)] dark:border-white/10 dark:bg-slate-900 sm:p-8"
           style={rise(90)}
         >
           <h1
@@ -98,13 +104,14 @@ export function LoginPage() {
               type="password"
               required
               autoComplete="current-password"
+              ref={passwordRef}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
             {error && (
               <p
                 role="alert"
-                className="animate-slide-up rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-600 dark:border-red-900 dark:bg-red-950/50 dark:text-red-400"
+                className="animate-slide-up rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300"
               >
                 {error}
               </p>
@@ -148,26 +155,31 @@ export function LoginPage() {
                       onClick={async () => {
                         setResetBusy(true);
                         // The reply is the same whatever happens, so this never
-                        // tells anyone whether an account exists
+                        // tells anyone whether an account exists. Only a request
+                        // that never left the device is another matter.
+                        let lost = false;
                         try {
-                          await supabase.functions.invoke('request-password-reset', {
+                          const { error: sendError } = await supabase.functions.invoke('request-password-reset', {
                             body: { login: resetLogin.trim() }
                           });
+                          lost = sendError?.name === 'FunctionsFetchError';
                         } catch {
                           // deliberately ignored, see above
                         }
                         setResetBusy(false);
-                        setResetSent(true);
+                        setResetLost(lost);
+                        setResetSent(!lost);
                       }}
                     >
                       {t('auth.resetSend')}
                     </Button>
+                    {resetLost && <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">{t('auth.noConnection')}</p>}
                   </>
                 )}
                 <button
                   type="button"
                   onClick={() => { setResetOpen(false); setResetSent(false); setResetLogin(''); }}
-                  className="w-full text-center text-xs font-semibold text-slate-500 hover:text-navy-700 dark:text-slate-400 dark:hover:text-gold-300"
+                  className="min-h-9 w-full rounded-lg text-center text-xs font-semibold text-slate-500 hover:text-navy-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:text-slate-400 dark:hover:text-gold-300 dark:focus-visible:ring-gold-400"
                 >
                   {t('auth.backToSignIn')}
                 </button>
@@ -176,22 +188,23 @@ export function LoginPage() {
               <button
                 type="button"
                 onClick={() => { setResetOpen(true); setResetLogin(email.trim()); }}
-                className="w-full text-center text-sm font-semibold text-navy-700 hover:underline dark:text-gold-300"
+                className="min-h-9 w-full rounded-lg text-center text-sm font-semibold text-navy-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:text-gold-300 dark:focus-visible:ring-gold-400"
               >
                 {t('auth.forgotPassword')}
               </button>
             )}
           </div>
 
-          <p className="mt-4 text-center text-xs leading-relaxed text-slate-400 dark:text-slate-500">
+          <p className="mt-4 text-center text-xs leading-relaxed text-slate-500 dark:text-slate-400">
             {t('auth.noAccount')}
           </p>
         </main>
+        </div>
 
         {/* Anticipatory: most department staff never need an account, only the board */}
         <Link
           to="/display"
-          className="animate-slide-up group mt-4 flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-white/25 hover:bg-white/[0.16] focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 focus-visible:ring-offset-2 focus-visible:ring-offset-navy-950"
+          className="animate-slide-up group mt-4 flex items-center gap-3 rounded-2xl border border-white/15 bg-navy-800/80 px-4 py-3.5 transition-[transform,background-color,border-color] duration-200 ease-snap hover:-translate-y-0.5 hover:border-gold-400/60 hover:bg-navy-700/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 focus-visible:ring-offset-2 focus-visible:ring-offset-navy-950"
           style={rise(180)}
         >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gold-400/20 text-gold-300">
@@ -199,20 +212,20 @@ export function LoginPage() {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-bold text-white">{t('auth.openBoard')}</span>
-            <span className="mt-0.5 block text-xs leading-snug text-white/60">{t('auth.openBoardHint')}</span>
+            <span className="mt-0.5 block text-xs leading-snug text-white/75">{t('auth.openBoardHint')}</span>
           </span>
-          <ArrowRight className="h-4 w-4 shrink-0 text-white/50 transition-transform duration-200 group-hover:translate-x-1" />
+          <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0 text-gold-300 transition-transform duration-200 group-hover:translate-x-1" />
         </Link>
 
         <div className="animate-slide-up mt-5 text-center" style={rise(250)}>
           <button
             onClick={() => setLang(lang === 'en' ? 'th' : 'en')}
-            className="rounded-lg px-3 py-2 text-sm font-semibold text-white/70 transition-colors hover:text-gold-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400"
+            className="min-h-10 rounded-lg px-3 text-sm font-semibold text-white/80 transition-colors hover:text-gold-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-400"
           >
             {lang === 'en' ? 'ภาษาไทย' : 'English'}
           </button>
         </div>
       </div>
-    </div>
+    </BrandBackdrop>
   );
 }

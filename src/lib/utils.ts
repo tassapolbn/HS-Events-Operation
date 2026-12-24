@@ -15,7 +15,11 @@ export type Lang = 'en' | 'th';
 export function formatDate(value: string | Date | null | undefined, lang: Lang, pattern = 'EEE d MMM yyyy'): string {
   if (!value) return '-';
   const date = typeof value === 'string' ? parseISO(value) : value;
-  return format(date, pattern, { locale: locales[lang] });
+  // Named months are for readers; numeric data dates stay Gregorian.
+  const displayPattern = lang === 'th' && pattern.includes('MMM')
+    ? pattern.replace(/yyyy/g, "'" + (date.getFullYear() + 543) + "'")
+    : pattern;
+  return format(date, displayPattern, { locale: locales[lang] });
 }
 
 /**
@@ -34,26 +38,6 @@ export function formatDateRange(
   return `${formatDate(start, lang, startPattern)} – ${formatDate(end, lang, pattern)}`;
 }
 
-/** Reader-facing board dates use the Buddhist year in Thai. Keep data dates Gregorian. */
-export function formatBoardDate(value: string | Date | null | undefined, lang: Lang, pattern = 'EEE d MMM yyyy'): string {
-  if (!value) return '-';
-  const date = typeof value === 'string' ? parseISO(value) : value;
-  const boardPattern = lang === 'th' ? pattern.replace(/yyyy/g, `'${date.getFullYear() + 543}'`) : pattern;
-  return format(date, boardPattern, { locale: locales[lang] });
-}
-
-export function formatBoardDateRange(
-  start: string,
-  end: string | null | undefined,
-  lang: Lang,
-  pattern = 'EEE d MMM yyyy'
-): string {
-  if (!end || end <= start) return formatBoardDate(start, lang, pattern);
-  const sameYear = start.slice(0, 4) === end.slice(0, 4);
-  const startPattern = sameYear ? pattern.replace(/\s*y+\s*/g, ' ').trim() : pattern;
-  return `${formatBoardDate(start, lang, startPattern)} – ${formatBoardDate(end, lang, pattern)}`;
-}
-
 export function formatTime(value: string | Date | null | undefined, lang: Lang): string {
   if (!value) return '-';
   const date = typeof value === 'string' ? parseISO(value) : value;
@@ -63,7 +47,18 @@ export function formatTime(value: string | Date | null | undefined, lang: Lang):
 export function formatDateTime(value: string | Date | null | undefined, lang: Lang): string {
   if (!value) return '-';
   const date = typeof value === 'string' ? parseISO(value) : value;
-  return format(date, 'd MMM yyyy HH:mm', { locale: locales[lang] });
+  return formatDate(date, lang, 'd MMM yyyy HH:mm');
+}
+
+/** "18 minutes ago" for the last 24 hours, the date and time for anything older */
+export function timeAgo(value: string | Date | null | undefined, lang: Lang, now: number = Date.now()): string {
+  if (!value) return '-';
+  const minutes = Math.floor((now - (typeof value === 'string' ? parseISO(value) : value).getTime()) / 60_000);
+  if (minutes < 1) return lang === 'th' ? 'เมื่อสักครู่' : 'just now';
+  if (minutes < 60) return lang === 'th' ? `${minutes} นาทีที่แล้ว` : `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return lang === 'th' ? `${hours} ชั่วโมงที่แล้ว` : `${hours} hour${hours === 1 ? '' : 's'} ago`;
+  return formatDateTime(value, lang);
 }
 
 /** ISO string -> value usable in <input type="datetime-local"> */
@@ -195,4 +190,10 @@ export function readableTextColor(hex: string): string {
   const [r, g, b] = [0, 2, 4].map((i) => parseInt(clean.slice(i, i + 2), 16));
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
   return luminance > 0.6 ? '#0e1f31' : '#ffffff';
+}
+
+/** A leading Thai vowel belongs to the consonant after it. */
+export function initialOf(name: string): string {
+  const letters = Array.from(name.trim());
+  return (/[\u0e40-\u0e44]/.test(letters[0] ?? '') ? letters[1] : letters[0])?.toUpperCase() || '?';
 }

@@ -6,7 +6,7 @@ import { useTaskMutations } from '../../hooks/useTasks';
 import { useSessionMutations } from '../../hooks/useSessions';
 import { useEventMutations } from '../../hooks/useEvents';
 import { useToast } from '../ui/Toast';
-import { RichTextEditor } from '../editor/RichTextEditor';
+import { RichTextEditor } from '../editor/LazyRichTextEditor';
 import { RichTextViewer } from '../editor/RichTextViewer';
 import { LinkifiedText } from '../ui/LinkifiedText';
 
@@ -55,7 +55,7 @@ export function BoardEditableText({ entity, field, id, eventId, value, label, ri
   if (!editing || !canInlineEdit) return <span className={className}>
     <span role={canInlineEdit ? 'button' : undefined} tabIndex={canInlineEdit ? 0 : undefined}
       aria-label={canInlineEdit ? `${t('common.edit')}: ${label}` : undefined}
-      title={canInlineEdit ? (lang === 'th' ? 'คลิกเพื่อแก้ไข · Enter บันทึก' : 'Click to edit · Enter to save') : undefined}
+      title={canInlineEdit ? (lang === 'th' ? 'คลิกเพื่อแก้ไข' : 'Click to edit') : undefined}
       className={canInlineEdit ? 'cursor-text rounded outline-none hover:ring-1 hover:ring-current focus-visible:ring-2' : ''}
       onClick={canInlineEdit ? e => { e.stopPropagation(); if (e.target instanceof Element && e.target.closest('a')) return; setDraft(displayed); setEditing(true); } : undefined}
       onKeyDown={canInlineEdit ? e => { if (e.target instanceof Element && e.target.closest('a')) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setDraft(displayed); setEditing(true); } } : undefined}>
@@ -66,15 +66,17 @@ export function BoardEditableText({ entity, field, id, eventId, value, label, ri
     onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()} onKeyDownCapture={e => {
       if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!busy.current) setEditing(false); }
-      if (e.key === 'Enter' && !e.shiftKey && !e.repeat && !(e.target instanceof HTMLElement && e.target.closest('button,select'))) { e.preventDefault(); e.stopPropagation(); void save(); }
+      // In the text editor Enter makes a new line or list item, as it does in the windows; Ctrl+Enter saves
+      if (e.key === 'Enter' && (rich ? e.ctrlKey || e.metaKey : !e.shiftKey) && !e.repeat && !(e.target instanceof HTMLElement && e.target.closest('button,select'))) { e.preventDefault(); e.stopPropagation(); void save(); }
     }}>
     {rich ? <RichTextEditor autoFocus value={draft} onChange={setDraft} placeholder={label} /> :
       <textarea autoFocus aria-label={label} value={draft} disabled={pending} rows={Math.min(5, Math.max(1, draft.split('\n').length))}
         onChange={e => setDraft(e.target.value)} className="block min-w-32 max-w-full resize-y rounded border border-slate-300 px-2 py-1 text-slate-900" />}
     <span className="mt-1 flex items-center gap-2 text-xs">
-      <span className="text-slate-500">Enter ↵ · Shift+Enter {lang === 'th' ? 'ขึ้นบรรทัดใหม่' : 'new line'}</span>
-      <button type="button" aria-label={t('common.save')} disabled={pending} onClick={() => void save()} className="ml-auto rounded bg-teal-700 p-1.5 text-white disabled:opacity-50"><Check className="h-4 w-4" /></button>
-      <button type="button" aria-label={t('common.cancel')} disabled={pending} onClick={() => setEditing(false)} className="rounded p-1.5 text-slate-600"><X className="h-4 w-4" /></button>
+      {rich ? <span className="text-slate-500 [@media(pointer:coarse)]:hidden">{lang === 'th' ? 'Ctrl+Enter บันทึก' : 'Ctrl+Enter saves'}</span> :
+        <span className="text-slate-500">{lang === 'th' ? 'Enter บันทึก · Shift+Enter ขึ้นบรรทัดใหม่' : 'Enter saves · Shift+Enter new line'}</span>}
+      <button type="button" aria-label={t('common.save')} disabled={pending} onClick={() => void save()} className="ml-auto rounded-lg bg-teal-700 p-2 text-white transition-colors hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-1 disabled:opacity-50 [@media(pointer:coarse)]:p-3"><Check className="h-4 w-4" /></button>
+      <button type="button" aria-label={t('common.cancel')} disabled={pending} onClick={() => setEditing(false)} className="rounded-lg p-2 text-slate-600 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 [@media(pointer:coarse)]:p-3"><X className="h-4 w-4" /></button>
     </span>
   </span>;
 }

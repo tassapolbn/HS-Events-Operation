@@ -33,7 +33,7 @@ function Thumb({ file, siblings, size, onOpen }: {
   if (url.isError || failures > 1) {
     return (
       <span
-        className={cn('flex shrink-0 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-50 text-[11px] text-slate-400 dark:border-slate-700 dark:bg-slate-800', box)}
+        className={cn('flex shrink-0 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-50 text-[11px] text-slate-500 dark:text-slate-400 dark:border-slate-700 dark:bg-slate-800', box)}
         title={file.file_name}
       >
         <ImageOff className="h-4 w-4" /> {lang === 'th' ? 'เปิดรูปไม่ได้' : 'No preview'}

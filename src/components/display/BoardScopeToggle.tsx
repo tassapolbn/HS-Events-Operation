@@ -1,8 +1,24 @@
 import { useState } from 'react';
 import { CircleCheckBig, CircleHelp, ListTodo } from 'lucide-react';
 import { useLanguage } from '../../i18n';
-import { cn } from '../../lib/utils';
 import type { BoardScope } from '../../lib/boardScope';
+import { Segmented } from '../ui/Segmented';
+
+/** The question mark beside a switch: explains it on the spot */
+export function HelpButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const { lang } = useLanguage();
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-label={lang === 'th' ? 'คำอธิบาย' : 'What is this?'}
+      onClick={onToggle}
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-white hover:text-navy-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500"
+    >
+      <CircleHelp aria-hidden="true" className="h-5 w-5" />
+    </button>
+  );
+}
 
 /**
  * Active / Done. One switch for the whole board, so finished work and days that
@@ -14,6 +30,7 @@ export function BoardScopeToggle({
   activeCount,
   doneCount,
   extraHint,
+  note,
   inline = false
 }: {
   scope: BoardScope;
@@ -21,55 +38,37 @@ export function BoardScopeToggle({
   activeCount: number;
   doneCount: number;
   extraHint?: string;
+  /** A short line at the end of the row */
+  note?: string;
   inline?: boolean;
 }) {
-  const { t, lang } = useLanguage();
+  const { t } = useLanguage();
   const [showHint, setShowHint] = useState(false);
-  const options: Array<[BoardScope, typeof ListTodo, string, number]> = [
-    ['active', ListTodo, t('display.scopeActive'), activeCount],
-    ['done', CircleCheckBig, t('display.scopeDone'), doneCount]
-  ];
   return (
     <div className={inline ? 'contents' : 'flex flex-wrap items-center gap-x-4 gap-y-2'}>
-      <div className="flex min-w-0 max-w-full items-center gap-1.5">
-        <div
-          role="group"
-          aria-label={t('display.scopeActive')}
-          className="flex min-w-0 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm dark:border-slate-700 dark:bg-slate-900"
-        >
-          {options.map(([value, Icon, label, count]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => onChange(value)}
-              aria-pressed={scope === value}
-              className={cn(
-                'flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-bold transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 active:scale-95',
-                scope === value
-                  ? value === 'done'
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-navy-800 text-white dark:bg-gold-400 dark:text-navy-900'
-                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100'
-              )}
-            >
-              <Icon className="h-4 w-4 shrink-0 max-[379px]:hidden" /> {label}
-              <span
-                className={cn(
-                  'rounded-full px-1.5 py-0.5 text-xs font-extrabold tabular-nums',
-                  scope === value ? 'bg-black/20' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                )}
-              >
-                {count}
-              </span>
-            </button>
-          ))}
-        </div>
-        <button type="button" aria-expanded={showHint} aria-label={lang === 'th' ? 'คำอธิบาย' : 'What is this?'} onClick={() => setShowHint((value) => !value)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-navy-500 dark:hover:bg-slate-800"><CircleHelp className="h-5 w-5" /></button>
+      <div className="flex min-w-0 max-w-full items-center gap-1 max-sm:w-full">
+        <Segmented
+          value={scope}
+          onChange={onChange}
+          label={t('display.scopeActive')}
+          stretch="phone"
+          fit
+          iconsFrom="xs"
+          className="min-w-0"
+          options={[
+            { value: 'active', label: t('display.scopeActive'), shortLabel: t('display.scopeActiveShort'), icon: ListTodo, count: activeCount },
+            { value: 'done', label: t('display.scopeDone'), icon: CircleCheckBig, count: doneCount, tone: 'green' }
+          ]}
+        />
+        <HelpButton open={showHint} onToggle={() => setShowHint((value) => !value)} />
       </div>
-      {showHint && <>
-        <p className="order-last w-full text-sm leading-relaxed text-slate-500 dark:text-slate-400">{t('display.scopeHint')}</p>
-        {extraHint && <p className="order-last w-full text-sm leading-relaxed text-slate-500 dark:text-slate-400">{extraHint}</p>}
-      </>}
+      {note && <p className="order-1 text-xs text-slate-500 max-xl:w-full xl:ml-auto">{note}</p>}
+      {showHint && (
+        <>
+          <p className="order-last w-full animate-page-in text-sm leading-relaxed text-slate-600">{t('display.scopeHint')}</p>
+          {extraHint && <p className="order-last w-full animate-page-in text-sm leading-relaxed text-slate-600">{extraHint}</p>}
+        </>
+      )}
     </div>
   );
 }

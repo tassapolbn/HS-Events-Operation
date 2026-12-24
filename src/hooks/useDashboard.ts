@@ -8,13 +8,17 @@ import type { Campus, EventWithTasks, TaskStatus } from '../types';
 export interface DashboardData {
   todayEvents: EventWithTasks[];
   upcomingEvents: EventWithTasks[];
+  /** The two above and the events of the past week, whose packing up may still be on today's programme */
+  nearbyEvents: EventWithTasks[];
   monthEvents: { id: string; event_date: string; status: string }[];
   pendingTasks: number;
   completedTasks: number;
-  workload: Record<string, { open: number; total: number }>;
+  /** Jobs and requests per department; cancelled ones are left out */
+  workload: Record<string, { open: number; done: number }>;
 }
 
-const OPEN_STATUSES: TaskStatus[] = ['not_started', 'in_progress', 'waiting'];
+// The same rule as the request badges: a new or returned request is waiting for someone too
+const isOpen = (status: TaskStatus) => status !== 'completed' && status !== 'cancelled';
 
 export function useDashboard(campus?: Campus) {
   return useQuery({
@@ -23,6 +27,7 @@ export function useDashboard(campus?: Campus) {
     queryFn: async (): Promise<DashboardData> => {
       const today = format(new Date(), 'yyyy-MM-dd');
       const horizon = format(addDays(new Date(), 14), 'yyyy-MM-dd');
+      const weekAgo = format(addDays(new Date(), -7), 'yyyy-MM-dd');
       const monthStart = format(new Date(), 'yyyy-MM-01');
       const monthEnd = format(addDays(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0), 0), 'yyyy-MM-dd');
 
@@ -33,11 +38,11 @@ export function useDashboard(campus?: Campus) {
       // never counts as pending.
       let eventsQ = supabase
         .from('events')
-        .select('*, event_tasks(id, department_id, status, assigned_staff, title, deleted_at)')
+        .select('*, event_tasks(id, event_id, session_id, department_id, status, assigned_staff, title, deleted_at)')
         .is('deleted_at', null)
         .neq('status', 'archived')
-        // Running today or starting within two weeks
-        .or(`end_date.gte.${today},event_date.gte.${today}`)
+        // Running today or starting within two weeks, and what has just finished
+        .or(`end_date.gte.${weekAgo},event_date.gte.${weekAgo}`)
         .lte('event_date', horizon)
         .order('event_date');
       let tasksQ = supabase
@@ -81,18 +86,20 @@ export function useDashboard(campus?: Campus) {
       const requests = (requestsRes.data ?? []) as { department_id: string; status: TaskStatus }[];
       const combined = [...tasks, ...requests];
 
-      const workload: Record<string, { open: number; total: number }> = {};
+      const workload: DashboardData['workload'] = {};
       for (const item of combined) {
-        if (!workload[item.department_id]) workload[item.department_id] = { open: 0, total: 0 };
-        workload[item.department_id].total += 1;
-        if (OPEN_STATUSES.includes(item.status)) workload[item.department_id].open += 1;
+        if (item.status === 'cancelled') continue;
+        const load = (workload[item.department_id] ??= { open: 0, done: 0 });
+        if (isOpen(item.status)) load.open += 1;
+        else load.done += 1;
       }
 
       return {
         todayEvents: events.filter((event) => eventCoversDay(event, today)),
         upcomingEvents: events.filter((event) => event.event_date > today),
+        nearbyEvents: events,
         monthEvents: (monthRes.data ?? []) as { id: string; event_date: string; status: string }[],
-        pendingTasks: combined.filter((item) => OPEN_STATUSES.includes(item.status)).length,
+        pendingTasks: combined.filter((item) => isOpen(item.status)).length,
         completedTasks: combined.filter((item) => item.status === 'completed').length,
         workload
       };

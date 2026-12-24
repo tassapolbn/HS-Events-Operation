@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { CalendarDays, Check, Clock, EyeOff, GripVertical, Keyboard, Layers, Loader2, MapPin, Maximize2, Plus, Redo2, Undo2, User } from 'lucide-react';
 import { ContextMenu, type ContextAction } from '../ui/ContextMenu';
 import { JobSuggestionList } from './JobSuggestionList';
@@ -12,7 +12,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useTaskMutations, type TaskInput } from '../../hooks/useTasks';
 import { departmentIcon, TASK_STATUS_DOTS } from '../../lib/constants';
 import { sessionColor } from '../../lib/sessionColors';
-import { cn, combineDateTime, darkenColor, extractTime, formatDate, formatTime, lightenColor, readableTextColor } from '../../lib/utils';
+import { TONE_CHIP, toneVars } from '../../lib/tone';
+import { cn, combineDateTime, extractTime, formatDate, formatTime, readableTextColor } from '../../lib/utils';
 import { parseClipboardTable, toClipboardTable } from '../../lib/grid';
 import type { Department, EventSession, EventTask, TaskStatus } from '../../types';
 
@@ -907,7 +908,7 @@ export function TaskBoardGrid({
     'inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50 hover:text-navy-700 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800';
 
   if (columns.length === 0) {
-    return <p className="px-4 py-8 text-center text-sm italic text-slate-400">{t('tasks.noTasks')}</p>;
+    return <p className="px-4 py-8 text-center text-sm italic text-slate-500 dark:text-slate-400">{t('tasks.noTasks')}</p>;
   }
 
   return (
@@ -958,7 +959,7 @@ export function TaskBoardGrid({
         </div>
         <span className="ml-auto flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
           {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          {t('grid.boardHint')}
+          <span className="max-md:hidden">{t('grid.boardHint')}</span>
         </span>
       </div>
 
@@ -1009,35 +1010,30 @@ export function TaskBoardGrid({
                     <td
                       colSpan={columns.length}
                       data-board-band={group.key || 'general'}
-                      className="sticky z-10 border-b border-t border-slate-200 px-3 py-2 dark:border-slate-700"
-                      style={{
-                        top: headerHeight,
-                        backgroundColor: lightenColor(color, 0.86),
-                        color: darkenColor(color, 0.7),
-                        borderLeft: `5px solid ${color}`
-                      }}
+                      className={cn('sticky z-10 border-b border-t border-slate-200 px-3 py-2 dark:border-slate-700', TONE_CHIP)}
+                      style={{ ...toneVars(color), top: headerHeight, borderLeft: `5px solid ${color}` } as CSSProperties}
                     >
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-left">
-                        <span className="text-sm font-extrabold">
+                        <span className="text-sm font-extrabold dark:text-white">
                           {session ? session.title || formatDate(session.session_date, lang, 'EEEE d MMMM') : t('sessions.generalTasks')}
                         </span>
                         {session && (
-                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold opacity-80">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold opacity-80 dark:opacity-100">
                             <CalendarDays className="h-3.5 w-3.5" /> {formatDate(session.session_date, lang)}
                           </span>
                         )}
                         {session?.location && (
-                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold opacity-80">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold opacity-80 dark:opacity-100">
                             <MapPin className="h-3.5 w-3.5" /> {session.location}
                           </span>
                         )}
                         {session?.start_time && (
-                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold tabular-nums opacity-80">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold tabular-nums opacity-80 dark:opacity-100">
                             <Clock className="h-3.5 w-3.5" /> {formatTime(session.start_time, lang)}
                             {session.end_time && <> - {formatTime(session.end_time, lang)}</>}
                           </span>
                         )}
-                        {session?.time_note && <span className="text-xs font-semibold opacity-80">{session.time_note}</span>}
+                        {session?.time_note && <span className="text-xs font-semibold opacity-80 dark:opacity-100">{session.time_note}</span>}
                         {session?.is_hidden && (
                           <span
                             title={t('sessions.hiddenHint')}
@@ -1047,7 +1043,7 @@ export function TaskBoardGrid({
                           </span>
                         )}
                         {total > 0 && (
-                          <span className="rounded-full bg-white/70 px-2 py-0.5 text-xs font-extrabold tabular-nums">
+                          <span className="rounded-full bg-white/70 px-2 py-0.5 text-xs font-extrabold tabular-nums dark:bg-white/10">
                             {done}/{total}
                           </span>
                         )}
@@ -1206,7 +1202,7 @@ export function TaskBoardGrid({
                                   <span
                                     className={cn(
                                       'block whitespace-pre-wrap break-words leading-snug',
-                                      completed && 'text-slate-400 line-through'
+                                      completed && 'text-slate-500 dark:text-slate-400 line-through'
                                     )}
                                   >
                                     {task.title || <span className="italic text-slate-300">{t('tasks.taskTitle')}</span>}
@@ -1237,7 +1233,8 @@ export function TaskBoardGrid({
                                   type="button"
                                   onClick={(event) => { event.stopPropagation(); canEdit ? onEditTask(task) : onOpenTask(task); }}
                                   title={canEdit ? t('grid.openFullForm') : t('tasks.taskDetails')}
-                                  className="mt-0.5 h-5 shrink-0 rounded text-slate-300 opacity-0 transition-opacity hover:text-navy-700 focus:opacity-100 group-hover/cell:opacity-100 dark:hover:text-gold-300"
+                                  aria-label={canEdit ? t('grid.openFullForm') : t('tasks.taskDetails')}
+                                  className="mt-0.5 h-5 shrink-0 rounded text-slate-400 opacity-0 transition-opacity hover:text-navy-700 focus:opacity-100 group-hover/cell:opacity-100 dark:hover:text-gold-300 [@media(hover:none)]:opacity-100"
                                 >
                                   <Maximize2 className="h-3.5 w-3.5" />
                                 </button>

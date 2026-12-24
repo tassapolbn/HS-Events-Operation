@@ -1,6 +1,6 @@
 import { CalendarDays } from 'lucide-react';
 import { useLanguage } from '../../i18n';
-import { cn, formatDate, formatBoardDate } from '../../lib/utils';
+import { cn, formatDate } from '../../lib/utils';
 import { matchesDateScope, type DateScope } from '../../lib/boardDates';
 
 export function BoardDateFilter({ dates, today, scope, selectedDate, onChange }: {
@@ -21,7 +21,7 @@ export function BoardDateFilter({ dates, today, scope, selectedDate, onChange }:
         <p className="flex items-center gap-2 text-sm font-bold"><CalendarDays className="h-4 w-4 text-teal-600" />{th ? 'ช่วงวันที่' : 'Date range'}</p>
         <div className="flex flex-1 flex-wrap gap-1.5" aria-label={th ? 'กรองช่วงวันที่' : 'Filter date range'}>
           {options.map(([value, label]) => <button key={value} onClick={() => onChange(value)} aria-pressed={scope === value} className={cn('rounded-xl px-3 py-2 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-teal-500', scope === value ? 'bg-teal-700 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300')}>
-            {label}<span className={cn('ml-2 text-xs', scope === value ? 'text-teal-100' : 'text-slate-400')}>{dates.filter(date => matchesDateScope(date, today, value)).length}</span>
+            {label}<span className={cn('ml-2 text-xs', scope === value ? 'text-teal-100' : 'text-slate-500 dark:text-slate-400')}>{dates.filter(date => matchesDateScope(date, today, value)).length}</span>
           </button>)}
         </div>
         <label className="flex items-center gap-2 text-xs font-semibold text-slate-500">
@@ -36,7 +36,7 @@ export function BoardDateFilter({ dates, today, scope, selectedDate, onChange }:
           onChange('custom', date);
         }}>
           <option value="">{th ? 'เลือกจากวันที่มีงาน แบ่งตามเดือน' : 'Scheduled dates, grouped by month'}</option>
-          {months.map(month => <optgroup key={month} label={formatBoardDate(`${month}-01`, lang, 'MMMM yyyy')}>
+          {months.map(month => <optgroup key={month} label={formatDate(`${month}-01`, lang, 'MMMM yyyy')}>
             {dates.filter(date => date.startsWith(month)).map(date => <option key={date} value={date}>{formatDate(date, lang, 'EEEE d MMMM')}</option>)}
           </optgroup>)}
         </select>

@@ -2,7 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/png" href="/logo-square-light.png" />
+    <link rel="icon" type="image/png" href="/brand/icon-64.png" />
+    <link rel="apple-touch-icon" href="/brand/icon-180.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#1a3c5e" />
     <meta name="description" content="Event Operations Management for HeadStart International School" />
@@ -13,8 +14,39 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sarabun:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      // The chosen theme before anything is drawn, so a dark screen does not flash white. The board is always light.
+      try {
+        var theme = localStorage.getItem('eventops.theme');
+        if (!/^\/display\/./.test(location.pathname) && (theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches))) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (error) {}
+    </script>
+    <style>
+      /* The start screen: the crossing ribbons of the logo, drawn until the app is there (see BootScreen.tsx) */
+      #boot { position: fixed; inset: 0; z-index: -1; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #f8fafc; }
+      .dark #boot { background: #020617; }
+      .boot-mark { width: 84px; height: 84px; }
+      .boot-mark path { fill: none; stroke: #1a3c5e; stroke-width: 9; stroke-linecap: round; stroke-dasharray: 86 200; animation: boot-draw 1.8s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+      .boot-mark path + path { stroke: #f0b323; animation-delay: 0.16s; }
+      .dark .boot-mark path:first-child { stroke: #a9c3dd; }
+      #boot p { position: absolute; top: calc(50% + 72px); margin: 0; padding: 0 24px; text-align: center; font: 500 14px/1.6 Inter, Sarabun, system-ui, sans-serif; color: #475569; visibility: hidden; opacity: 0; animation: boot-slow 0.4s 8s forwards; }
+      .dark #boot p { color: #cbd5e1; }
+      @keyframes boot-draw { 0% { stroke-dashoffset: 87; } 45%, 65% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -87; } }
+      @keyframes boot-slow { to { visibility: visible; opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { .boot-mark path { animation: none; } }
+      @media print { #boot { display: none; } }
+    </style>
   </head>
   <body>
+    <div id="boot" role="status">
+      <svg class="boot-mark" viewBox="0 0 100 100" aria-hidden="true">
+        <path d="M66 10C42 24 27 46 33 88" />
+        <path d="M34 10C58 24 73 46 67 88" />
+      </svg>
+      <p>กำลังรอสัญญาณอินเทอร์เน็ต…<br />Waiting for the connection…</p>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

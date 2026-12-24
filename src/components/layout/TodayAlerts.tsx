@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useCalendarData } from '../../hooks/useCalendar';
 import { useCampus } from '../../contexts/CampusContext';
 import { DayAlertBar } from '../calendar/DayAlertBar';
@@ -25,12 +26,14 @@ function writeHidden(signature: string) {
 }
 
 /**
- * What is on today and tomorrow, under the top bar on every page, for the
- * campus chosen in the header. Hiding it lasts until tomorrow or until
- * something new is added for these two days.
+ * What is on today and tomorrow, under the top bar on every page but the
+ * Dashboard, whose own panel tells it in full, for the campus chosen in the
+ * header. Hiding it lasts until tomorrow or until something new is added for
+ * these two days.
  */
 export function TodayAlerts() {
   const { campusFilter } = useCampus();
+  const { pathname } = useLocation();
   // Re-read the date every minute, so the bar moves on at midnight
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -46,7 +49,7 @@ export function TodayAlerts() {
   const [hidden, setHidden] = useState(readHidden);
   const signature = alertsSignature(today, alerts);
 
-  if (alerts.length === 0 || hidden === signature) return null;
+  if (pathname === '/' || alerts.length === 0 || hidden === signature) return null;
   return (
     <DayAlertBar
       alerts={alerts}

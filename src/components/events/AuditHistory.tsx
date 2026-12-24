@@ -28,7 +28,7 @@ export function AuditHistory({ recordId }: { recordId: string }) {
       {!collapsed && (
         <CardBody>
           {!entries || entries.length === 0 ? (
-            <p className="text-sm italic text-slate-400">{t('audit.noHistory')}</p>
+            <p className="text-sm italic text-slate-500 dark:text-slate-400">{t('audit.noHistory')}</p>
           ) : (
             <ul className="space-y-4">
               {entries.map((entry) => {
@@ -47,7 +47,7 @@ export function AuditHistory({ recordId }: { recordId: string }) {
                     {changes.length > 0 && (
                       <table className="mt-2 w-full text-xs">
                         <thead>
-                          <tr className="text-left text-slate-400">
+                          <tr className="text-left text-slate-500 dark:text-slate-400">
                             <th className="py-1 pr-3 font-medium">{t('audit.field')}</th>
                             <th className="py-1 pr-3 font-medium">{t('audit.oldValue')}</th>
                             <th className="py-1 font-medium">{t('audit.newValue')}</th>

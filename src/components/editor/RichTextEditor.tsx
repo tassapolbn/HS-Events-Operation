@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
-interface RichTextEditorProps {
+export interface RichTextEditorProps {
   autoFocus?: boolean;
   value: string;
   onChange: (html: string) => void;
@@ -35,11 +35,13 @@ function ToolButton({ onClick, active, children, label }: ToolButtonProps) {
       type="button"
       aria-label={label}
       title={label}
+      aria-pressed={active}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
       className={cn(
-        'rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800',
-        'dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100',
+        'rounded-lg p-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:focus-visible:ring-gold-400 [@media(pointer:coarse)]:p-2.5',
+        !active && 'text-slate-500 hover:bg-slate-100 hover:text-slate-800',
+        !active && 'dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100',
         active && 'bg-navy-100 text-navy-800 dark:bg-navy-800 dark:text-gold-300'
       )}
     >

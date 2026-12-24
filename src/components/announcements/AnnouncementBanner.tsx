@@ -50,12 +50,12 @@ export function AnnouncementBanner({
       role={tone === 'urgent' ? 'alert' : 'status'}
       data-announcement={tone}
       className={cn(
-        'flex items-start gap-3 rounded-2xl border shadow-sm',
-        size === 'board' ? 'px-5 py-4 text-lg font-bold' : 'px-4 py-3 text-sm font-medium',
+        'flex gap-3 rounded-2xl border shadow-sm',
+        size === 'board' ? 'items-center px-4 py-2.5 text-base font-bold leading-snug sm:text-lg sm:leading-snug' : 'items-start px-4 py-3 text-sm font-medium',
         style.box
       )}
     >
-      <style.Icon className={cn('mt-0.5 shrink-0', size === 'board' ? 'h-6 w-6' : 'h-5 w-5', style.icon)} aria-hidden="true" />
+      <style.Icon className={cn('shrink-0', size === 'board' ? 'h-6 w-6' : 'mt-0.5 h-5 w-5', style.icon)} aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <p className="whitespace-pre-line break-words">
           <LinkifiedText text={message} linkClassName={style.link} />
@@ -66,7 +66,7 @@ export function AnnouncementBanner({
         <button
           type="button"
           onClick={onDismiss}
-          className="-mr-1 -mt-0.5 shrink-0 rounded-lg p-1 opacity-60 transition-opacity hover:opacity-100"
+          className="relative -mr-1 -mt-0.5 shrink-0 rounded-lg p-1 opacity-70 transition-opacity before:absolute before:-inset-2 before:content-[''] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
           title={dismissLabel}
           aria-label={dismissLabel}
         >
