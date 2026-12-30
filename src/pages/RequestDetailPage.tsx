@@ -252,6 +252,7 @@ export function RequestDetailPage() {
           onClose={() => setNotifyOpen(false)}
           type="request"
           targetId={request.id}
+          campus={request.campus}
           departments={dept ? [dept] : []}
           suggestedIds={dept ? [dept.id] : []}
         />

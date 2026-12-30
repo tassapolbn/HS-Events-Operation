@@ -15,19 +15,17 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variants: Record<Variant, string> = {
   primary:
-    'bg-gradient-to-b from-navy-700 to-navy-800 text-white shadow-[inset_0_1px_0_rgba(255,255,255,.14),0_1px_2px_rgba(14,31,49,.28)] ' +
-    'hover:from-navy-600 hover:to-navy-700 focus-visible:ring-navy-500 focus-visible:ring-offset-2 ' +
-    'dark:from-navy-500 dark:to-navy-600 dark:hover:from-navy-400 dark:hover:to-navy-500',
+    'bg-navy-800 text-white hover:bg-navy-700 focus-visible:ring-navy-500 focus-visible:ring-offset-2 ' +
+    'dark:bg-navy-500 dark:hover:bg-navy-600',
   gold:
-    'bg-gradient-to-b from-gold-300 to-gold-400 font-semibold text-navy-900 shadow-[inset_0_1px_0_rgba(255,255,255,.55),0_1px_2px_rgba(125,67,21,.25)] ' +
-    'hover:from-gold-200 hover:to-gold-300 focus-visible:ring-gold-400 focus-visible:ring-offset-2',
+    'bg-gold-400 font-semibold text-navy-900 hover:bg-gold-300 focus-visible:ring-gold-400 focus-visible:ring-offset-2',
   outline:
-    'border border-slate-300 bg-white text-slate-700 shadow-[0_1px_2px_rgba(16,48,74,.05)] hover:border-slate-400 hover:bg-slate-50 focus-visible:ring-navy-500 focus-visible:ring-offset-2 ' +
+    'border border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50 focus-visible:ring-navy-500 focus-visible:ring-offset-2 ' +
     'dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800',
   ghost:
     'text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:ring-navy-500 focus-visible:ring-offset-2 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white',
   danger:
-    'bg-gradient-to-b from-red-500 to-red-600 text-white shadow-[inset_0_1px_0_rgba(255,255,255,.2),0_1px_2px_rgba(127,29,29,.3)] hover:from-red-400 hover:to-red-500 focus-visible:ring-red-500 focus-visible:ring-offset-2',
+    'bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-500 focus-visible:ring-offset-2',
   stage: 'bg-white/10 text-white ring-1 ring-inset ring-white/15 hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-gold-300'
 };
 

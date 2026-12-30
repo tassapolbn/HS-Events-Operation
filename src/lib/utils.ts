@@ -156,6 +156,12 @@ export function getFileKind(mimeType: string): FileKind {
 
 export const MAX_FILE_SIZE = 20 * 1024 * 1024; // 20 MB
 
+/** True while someone is typing in a field outside this part of the page, so nothing may pull the keyboard away */
+export function typingElsewhere(box: HTMLElement | null): boolean {
+  const field = document.activeElement;
+  return !!field && !box?.contains(field) && field.matches('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="dialog"] *');
+}
+
 export function randomId(): string {
   return crypto.randomUUID();
 }

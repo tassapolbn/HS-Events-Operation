@@ -79,11 +79,11 @@ const files = [
   { id: 'plan-b', file_name: 'hall.png', storage_path: 'event/source/hall.png', mime_type: 'image/png', size_bytes: 20 }
 ];
 
-async function copy(data, eventDate) {
+async function copy(data, eventDate, campus = 'HSC') {
   const { templates, inserted } = setup();
   await templates.useTemplateMutations().createEventFromTemplate.mutationFn({
     template: { id: 'x', name: 'x', description: '', data, created_by: null, created_at: '', updated_at: '' },
-    eventDate, departments, userId: 'u1'
+    eventDate, departments, userId: 'u1', overrides: { campus }
   });
   return inserted;
 }
@@ -142,4 +142,13 @@ test('a floor plan that is not among the copied files is left off', async () => 
   const inserted = await copy(data, '2026-12-01');
   assert.equal(inserted.attachments, undefined);
   assert.ok(inserted.event_sessions.every((session) => !('floor_plan_attachment_id' in session)));
+});
+
+test('copied events save the campus passed by the caller', async () => {
+  const { templates } = setup();
+  const data = templates.templateDataFromEvent(sourceEvent(), departments, files, true);
+  for (const campus of ['HSC', 'HSN']) {
+    const inserted = await copy(data, '2026-12-01', campus);
+    assert.equal(inserted.events[0].campus, campus);
+  }
 });

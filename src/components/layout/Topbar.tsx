@@ -237,7 +237,7 @@ export function Topbar({ menuOpen: drawerOpen, onMenuClick }: { menuOpen: boolea
           aria-label={`${t('nav.account')}: ${profile?.full_name ?? ''}`}
           className="flex items-center gap-2 rounded-xl p-1 transition-[background-color,transform] duration-150 sm:p-1.5 hover:bg-slate-100 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 dark:hover:bg-slate-800 dark:focus-visible:ring-gold-400"
         >
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-b from-navy-600 to-navy-800 text-xs font-bold text-gold-300 dark:from-gold-300 dark:to-gold-400 dark:text-navy-900">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-navy-800 text-xs font-bold text-gold-300 dark:bg-gold-400 dark:text-navy-900">
             {initials}
           </span>
           <span className="hidden text-sm font-medium text-slate-700 dark:text-slate-200 md:block">

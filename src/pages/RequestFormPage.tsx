@@ -18,12 +18,14 @@ import { PageSkeleton } from '../components/ui/Skeleton';
 import { CAMPUSES, CAMPUS_NAMES, PRIORITIES, REQUEST_STATUSES } from '../lib/constants';
 import { supabase } from '../lib/supabase';
 import { ATTACHMENT_CACHE_CONTROL, getSignedUrl } from '../hooks/useAttachments';
+import { useFormStart } from '../hooks/useFormStart';
 import { MAX_FILE_SIZE, randomId } from '../lib/utils';
 import { prepareUpload } from '../lib/imageShrink';
 import { canAttachToRequestPhotos, fileType, isAppleMobile, needsConversion, PDF, pictureAccept } from '../lib/fileTypes';
 import { reportProblem } from '../lib/problemReporting';
 import { fileFacts } from '../lib/problemLog';
-import type { Attachment, Campus, Priority, TaskStatus } from '../types';
+import { changedFields } from '../lib/changedFields';
+import type { Attachment, Campus, DepartmentRequest, Priority, TaskStatus } from '../types';
 
 interface RequestFormValues {
   department_id: string;
@@ -102,6 +104,42 @@ function ExistingPhoto({ attachment, onRemove }: { attachment: Attachment; onRem
   );
 }
 
+function toValues(existing: DepartmentRequest): RequestFormValues {
+  return {
+    department_id: existing.department_id,
+    campus: existing.campus ?? 'HSC',
+    title: existing.title,
+    reference: existing.reference,
+    location: existing.location,
+    due_date: existing.due_at ? bangkokInput(existing.due_at).slice(0, 10) : existing.due_date ?? '',
+    due_time: bangkokInput(existing.due_at).slice(11, 16),
+    setup_datetime: bangkokInput(existing.setup_datetime),
+    teardown_datetime: bangkokInput(existing.teardown_datetime),
+    priority: existing.priority,
+    status: existing.status,
+    description: existing.description,
+    notes: existing.notes
+  };
+}
+
+function toInput(values: RequestFormValues) {
+  return {
+    department_id: values.department_id,
+    campus: values.campus,
+    title: values.title.trim(),
+    reference: values.reference.trim(),
+    location: values.location.trim(),
+    due_date: values.due_date || null,
+    due_at: values.due_date && values.due_time ? fromBangkokInput(`${values.due_date}T${values.due_time}`) : null,
+    setup_datetime: fromBangkokInput(values.setup_datetime),
+    teardown_datetime: fromBangkokInput(values.teardown_datetime),
+    priority: values.priority,
+    status: values.status,
+    description: values.description,
+    notes: values.notes
+  };
+}
+
 export function RequestFormPage() {
   const { id } = useParams();
   const isEdit = !!id;
@@ -110,7 +148,7 @@ export function RequestFormPage() {
   const { toast } = useToast();
   const { profile } = useAuth();
   const { campusFilter } = useCampus();
-  const { data: departments } = useDepartments();
+  const { data: departments, isLoading: departmentsLoading } = useDepartments();
   const { data: existing, isLoading } = useRequest(isEdit ? id : undefined);
   const { createRequest, updateRequest } = useRequestMutations();
 
@@ -142,25 +180,12 @@ export function RequestFormPage() {
     }
   });
 
-  useEffect(() => {
-    if (existing && isEdit) {
-      reset({
-        department_id: existing.department_id,
-        campus: existing.campus ?? 'HSC',
-        title: existing.title,
-        reference: existing.reference,
-        location: existing.location,
-        due_date: existing.due_at ? bangkokInput(existing.due_at).slice(0, 10) : existing.due_date ?? '',
-        due_time: bangkokInput(existing.due_at).slice(11, 16),
-        setup_datetime: bangkokInput(existing.setup_datetime),
-        teardown_datetime: bangkokInput(existing.teardown_datetime),
-        priority: existing.priority,
-        status: existing.status,
-        description: existing.description,
-        notes: existing.notes
-      });
-    }
-  }, [existing, isEdit, reset]);
+  const start = useFormStart(
+    isEdit && existing ? existing.id : null,
+    isEdit && existing ? toValues(existing) : null,
+    formState.isDirty,
+    reset
+  );
 
   useEffect(() => {
     return () => pendingPhotos.forEach((photo) => photo.previewUrl && URL.revokeObjectURL(photo.previewUrl));
@@ -251,25 +276,13 @@ export function RequestFormPage() {
     }
     clearErrors(['teardown_datetime', 'due_date']);
     setSaving(true);
-    const payload = {
-      department_id: values.department_id,
-      campus: values.campus,
-      title: values.title.trim(),
-      reference: values.reference.trim(),
-      location: values.location.trim(),
-      due_date: values.due_date || null,
-      due_at: values.due_date && values.due_time ? fromBangkokInput(`${values.due_date}T${values.due_time}`) : null,
-      setup_datetime: fromBangkokInput(values.setup_datetime),
-      teardown_datetime: fromBangkokInput(values.teardown_datetime),
-      priority: values.priority,
-      status: values.status,
-      description: values.description,
-      notes: values.notes
-    };
+    const payload = toInput(values);
     try {
       let requestId = id;
       if (isEdit && id) {
-        await updateRequest.mutateAsync({ id, ...payload });
+        if (!start.current) throw new Error('Not loaded');
+        const changes = changedFields(toInput(start.current), payload);
+        if (Object.keys(changes).length > 0) await updateRequest.mutateAsync({ id, ...changes });
       } else {
         const created = await createRequest.mutateAsync({ ...payload, requested_by: profile?.id ?? null });
         requestId = created.id;
@@ -287,7 +300,8 @@ export function RequestFormPage() {
     }
   };
 
-  if (isEdit && isLoading) return <PageSkeleton />;
+  // Without its choices the department box would stay empty, and the browser would refuse to save
+  if (isEdit && (isLoading || departmentsLoading)) return <PageSkeleton />;
 
   return (
     <div className="animate-page-in mx-auto max-w-3xl space-y-6">

@@ -4,26 +4,28 @@ import { CalendarPlus, LayoutTemplate, Trash2 } from 'lucide-react';
 import { useTemplates, useTemplateMutations } from '../hooks/useTemplates';
 import { useDepartments } from '../hooks/useDepartments';
 import { useAuth } from '../contexts/AuthContext';
+import { useCampus } from '../contexts/CampusContext';
 import { useLanguage } from '../i18n';
 import { useToast } from '../components/ui/Toast';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Modal } from '../components/ui/Modal';
-import { Input } from '../components/ui/Input';
+import { Input, Select } from '../components/ui/Input';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { EmptyState } from '../components/ui/EmptyState';
 import { IconButton } from '../components/ui/IconButton';
 import { LoadProblem } from '../components/ui/LoadProblem';
 import { Skeleton, SkeletonGroup } from '../components/ui/Skeleton';
-import { departmentIcon } from '../lib/constants';
+import { CAMPUSES, CAMPUS_NAMES, departmentIcon } from '../lib/constants';
 import { TONE_CHIP, toneVars } from '../lib/tone';
 import { cn, formatDate } from '../lib/utils';
-import type { EventTemplate } from '../types';
+import type { Campus, EventTemplate } from '../types';
 
 export function TemplatesPage() {
   const { t, lang, deptName } = useLanguage();
   const { toast } = useToast();
   const { profile } = useAuth();
+  const { campusFilter } = useCampus();
   const navigate = useNavigate();
   const { data: templates, isLoading, refetch } = useTemplates();
   const { data: departments } = useDepartments();
@@ -31,6 +33,7 @@ export function TemplatesPage() {
 
   const [useTarget, setUseTarget] = useState<EventTemplate | null>(null);
   const [newDate, setNewDate] = useState('');
+  const [campus, setCampus] = useState<Campus>(campusFilter ?? 'HSC');
   const [deleteTarget, setDeleteTarget] = useState<EventTemplate | null>(null);
 
   const createFromTemplate = async () => {
@@ -40,7 +43,8 @@ export function TemplatesPage() {
         template: useTarget,
         eventDate: newDate,
         departments,
-        userId: profile.id
+        userId: profile.id,
+        overrides: { campus }
       });
       setUseTarget(null);
       setNewDate('');
@@ -128,7 +132,7 @@ export function TemplatesPage() {
                 {/* Gold only on the card being looked at: a page of gold buttons has no main one */}
                 <Button
                   variant="outline"
-                  onClick={() => { setUseTarget(template); setNewDate(''); }}
+                  onClick={() => { setUseTarget(template); setNewDate(''); setCampus(campusFilter ?? 'HSC'); }}
                   className="mt-auto w-full group-focus-within/card:border-gold-400 group-focus-within/card:bg-gold-300 group-focus-within/card:text-navy-900 group-hover/card:border-gold-400 group-hover/card:bg-gold-300 group-hover/card:text-navy-900 dark:group-focus-within/card:border-gold-400 dark:group-focus-within/card:bg-gold-400 dark:group-focus-within/card:text-navy-900 dark:group-hover/card:border-gold-400 dark:group-hover/card:bg-gold-400 dark:group-hover/card:text-navy-900"
                 >
                   <CalendarPlus className="h-4 w-4" /> {t('templates.useTemplate')}
@@ -154,7 +158,12 @@ export function TemplatesPage() {
           </>
         }
       >
-        <Input label={t('templates.newEventDate')} type="date" required value={newDate} onChange={(e) => setNewDate(e.target.value)} />
+        <div className="space-y-4">
+          <Select label={t('campus.label')} value={campus} onChange={(e) => setCampus(e.target.value as Campus)}>
+            {CAMPUSES.map((c) => <option key={c} value={c}>{c} - {CAMPUS_NAMES[c]}</option>)}
+          </Select>
+          <Input label={t('templates.newEventDate')} type="date" required value={newDate} onChange={(e) => setNewDate(e.target.value)} />
+        </div>
       </Modal>
 
       <ConfirmDialog

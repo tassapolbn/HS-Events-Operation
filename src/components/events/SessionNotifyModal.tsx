@@ -59,7 +59,9 @@ export function SessionNotifyModal({
   useEffect(() => {
     if (!open) return;
     setChosen(new Set(sessionTasks.filter((task) => !task.notified_at).map((task) => task.id)));
-  }, [open, sessionTasks]);
+    // Keep the user's choices when the event refreshes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, session.id]);
 
   const toggle = (id: string) =>
     setChosen((previous) => {

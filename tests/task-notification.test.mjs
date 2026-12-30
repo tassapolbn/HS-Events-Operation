@@ -16,13 +16,20 @@ async function run(payload, options = {}) {
     profiles: [{ id: 'user', role: options.role ?? 'admin' }],
     event_tasks: [
       { id: 'chosen', event_id: 'event', department_id: 'hk', session_id: 'session', title: '<Chosen task>', description: '<p>Changed chairs</p>', deleted_at: null },
-      { id: 'other', event_id: 'event', department_id: 'security', title: 'PRIVATE OTHER TASK', deleted_at: null }
+      { id: 'other', event_id: 'event', department_id: 'security', session_id: 'session', title: 'PRIVATE OTHER TASK', deleted_at: null }
     ],
     events: [{ id: 'event', campus: options.campus ?? 'HSC', name: 'Open Day', event_date: '2026-09-14', deleted_at: null, priority: 'medium' }],
     event_sessions: [{ id: 'session', event_id: 'event', title: 'Afternoon', session_date: '2026-09-15' }],
-    departments: [{ id: 'hk', name_en: 'Housekeeping', emails: ['hk@example.test'] }, { id: 'security', name_en: 'Security', emails: ['security@example.test'] }],
+    departments: [{ id: 'hk', name_en: 'Housekeeping' }, { id: 'security', name_en: 'Security' }],
+    department_contacts: ['hk', 'security'].flatMap(department_id => [
+      { department_id, campus: 'HSC', email: department_id + '-hsc@example.test', is_active: true, sort_order: 0 },
+      { department_id, campus: 'HSN', email: department_id + '-hsn@example.test', is_active: true, sort_order: 1 },
+      { department_id, campus: 'HSN', email: department_id + '-hsn-inactive@example.test', is_active: false, sort_order: 2 }
+    ]),
     department_requests: [{ id: 'request', department_id: 'hk', status: 'new', deleted_at: null, campus: options.campus ?? 'HSC', description: '<p>Collect boards & chairs</p>', due_date: '2026-09-17', title: 'Request', request_date: '2026-09-14', priority: 'medium' }]
   };
+  if (options.noCampusAddress) tables.department_contacts = tables.department_contacts.filter(contact => contact.campus !== options.campus || !contact.is_active);
+  const originalRequest = { ...tables.department_requests[0] };
   if (options.deletedTask) tables.event_tasks[0].deleted_at = '2026-09-13';
   if (options.deletedEvent) tables.events[0].deleted_at = '2026-09-13';
   if (options.schedule) Object.assign(tables.department_requests[0], options.schedule);
@@ -33,16 +40,18 @@ async function run(payload, options = {}) {
     queries.push(query);
     let single = false, inserted = null, changed = null;
     const builder = {
-      select() { return builder; },
+      select(fields) { query.select = fields; return builder; },
       update(value) { changed = value; query.update = value; return builder; },
       eq(field, value) { filters.push([field, value]); return builder; },
       is(field, value) { filters.push([field, value]); return builder; },
       in(field, values) { filters.push([field, values]); return builder; },
-      order() { return builder; },
+      order(field) { query.order = field; return builder; },
       single() { single = true; return builder; },
       insert(row) { inserted = row; records.push(row); return builder; },
       then(resolve) {
+        if (table === 'department_contacts' && options.contactError) return Promise.resolve({data:null,error:{message:'contact lookup failed'}}).then(resolve);
         const rows = (tables[table] ?? []).filter(row => filters.every(([field, value]) => Array.isArray(value) ? value.includes(row[field]) : row[field] === value));
+        if (query.order) rows.sort((a, b) => a[query.order] - b[query.order]);
         if (changed && options.updateError) return Promise.resolve({data:null,error:{message:'update failed'}}).then(resolve);
         if (changed) rows.forEach(row => Object.assign(row, changed));
         return Promise.resolve({ data: single ? rows[0] ?? null : rows, error: inserted && options.recordError ? {message:'record failed'} : null }).then(resolve);
@@ -57,13 +66,13 @@ async function run(payload, options = {}) {
     fetch: async (_url, init) => { sent.push(JSON.parse(init.body)); return Response.json(options.emailError ? {ok:false,error:'transport unavailable'} : {ok:true}); }
   });
   const response = await handler(new Request('https://fn.example.test', { method: 'POST', headers: {Authorization: 'Bearer test'}, body: JSON.stringify(payload) }));
-  return {status:response.status, body:await response.json(), sent, records, queries, requestStatus:tables.department_requests[0].status};
+  return {status:response.status, body:await response.json(), sent, records, queries, requestStatus:tables.department_requests[0].status, request:tables.department_requests[0], originalRequest};
 }
 
 test('task notification ignores supplied recipients, sends only chosen saved task with session date', async () => {
   const result = await run({type:'task',id:'chosen',changeKind:'updated',departmentIds:['security']});
   assert.equal(result.status,200);
-  assert.deepEqual(result.sent[0].to,['hk@example.test']);
+  assert.deepEqual(result.sent[0].to,['hk-hsc@example.test']);
   assert.match(result.sent[0].subject,/Task updated/);
   assert.match(result.sent[0].html,/&lt;Chosen task&gt;/);
   assert.match(result.sent[0].html,/15 September 2026/);
@@ -166,7 +175,7 @@ test('cancellation saves status and notifies only the assigned department', asyn
   assert.equal(result.status,200);
   assert.equal(result.requestStatus,'cancelled');
   assert.equal(result.body.cancelled,true);
-  assert.deepEqual(result.sent[0].to,['hk@example.test']);
+  assert.deepEqual(result.sent[0].to,['hk-hsc@example.test']);
   assert.match(result.sent[0].subject,/Cancelled/);
   assert.match(result.sent[0].html,/This work is no longer required/);
   assert.doesNotMatch(result.sent[0].html,/\?request=/);
@@ -196,4 +205,72 @@ test('notification failure keeps cancellation saved and allows an explicit retry
   const retry = await run({type:'request_cancel',id:'request',retryNotification:true},{schedule:{status:'cancelled'},campus:'HSN'});
   assert.equal(retry.sent.length,1);
   assert.match(retry.sent[0].html,/https:\/\/hs-opt.netlify.app\/display\/hsn/);
+});
+
+const notificationCases = [
+  { type: 'event', id: 'event', departmentIds: ['hk', 'security'] },
+  { type: 'request', id: 'request', departmentIds: ['hk', 'security'] },
+  { type: 'task', id: 'chosen', changeKind: 'updated', departmentIds: ['security'] },
+  { type: 'session_tasks', id: 'session', taskIds: ['chosen', 'other'], departmentIds: ['hk', 'security'] },
+  { type: 'request_cancel', id: 'request', departmentIds: ['security'] }
+];
+
+for (const campus of ['HSC', 'HSN']) {
+  for (const payload of notificationCases) {
+    test(payload.type + ' sends only to active contacts at saved campus ' + campus, async () => {
+      // A conflicting payload campus must never change the recipients.
+      const result = await run({ ...payload, campus: campus === 'HSC' ? 'HSN' : 'HSC' }, { campus });
+      assert.equal(result.status, 200);
+      const ids = ['task', 'request_cancel'].includes(payload.type) ? ['hk'] : ['hk', 'security'];
+      assert.deepEqual(result.sent.map(email => email.to), ids.map(id => [id + '-' + campus.toLowerCase() + '@example.test']));
+      assert.equal(result.records.length, ids.length);
+      assert.ok(result.records.every(record => record.email_sent));
+      const [contacts] = result.queries.filter(query => query.table === 'department_contacts');
+      assert.equal(contacts.select, 'department_id, email');
+      assert.equal(contacts.order, 'sort_order');
+      assert.deepEqual(JSON.parse(JSON.stringify(contacts.filters)), [['department_id', ids], ['campus', campus], ['is_active', true]]);
+      if (['event', 'request'].includes(payload.type)) {
+        const reads = result.queries.filter(query => query.table === (payload.type === 'event' ? 'events' : 'department_requests'));
+        assert.equal(reads.length, 1);
+        assert.ok(reads[0].filters.some(([field, value]) => field === 'deleted_at' && value === null));
+        assert.ok(result.queries.indexOf(reads[0]) < result.queries.indexOf(contacts));
+      }
+      assert.equal(result.body.notified, payload.type === 'session_tasks' ? 2 : payload.type === 'task' ? 1 : 0);
+    });
+
+    test(payload.type + ' without an active ' + campus + ' contact records failure without marking jobs sent', async () => {
+      const result = await run(payload, { campus, noCampusAddress: true });
+      assert.equal(result.status, 200);
+      assert.equal(result.sent.length, 0);
+      assert.ok(result.body.results.length > 0);
+      assert.ok(result.body.results.every(item => item.error === 'No notification email is set for this department at ' + campus && item.emailed.length === 0));
+      assert.equal(result.records.length, result.body.results.length);
+      assert.ok(result.records.every(record => record.email_sent === false));
+      assert.equal(result.body.notified, 0);
+      assert.equal(result.queries.filter(query => query.table === 'event_tasks' && query.update).length, 0);
+    });
+  }
+}
+
+test('missing or deleted events and requests answer 404 without sending', async () => {
+  for (const type of ['event', 'request']) {
+    for (const deleted of [false, true]) {
+      const options = deleted ? (type === 'event' ? { deletedEvent: true } : { schedule: { deleted_at: '2026-09-17' } }) : {};
+      const result = await run({ type, id: deleted ? type : 'missing', departmentIds: ['hk'] }, options);
+      assert.equal(result.status, 404);
+      assert.equal(result.body.error, type === 'event' ? 'Event not found' : 'Request not found');
+      assert.equal(result.sent.length, 0);
+      assert.equal(result.records.length, 0);
+      assert.equal(result.queries.filter(query => query.table === 'department_contacts').length, 0);
+    }
+  }
+});
+
+test('failed contact lookup leaves a cancellation request unchanged', async () => {
+  const result = await run({ type: 'request_cancel', id: 'request' }, { campus: 'HSN', contactError: true });
+  assert.equal(result.status, 500);
+  assert.deepEqual(result.request, result.originalRequest);
+  assert.equal(result.sent.length, 0);
+  assert.equal(result.records.length, 0);
+  assert.equal(result.queries.filter(query => query.update).length, 0);
 });

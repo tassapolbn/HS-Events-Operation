@@ -780,6 +780,7 @@ export function EventDetailPage() {
           onClose={() => { setNotifyOpen(false); setNotifyDeptIds(null); }}
           type="event"
           targetId={event.id}
+          campus={event.campus}
           departments={sortedDepartments}
           suggestedIds={notifyDeptIds ?? departmentsWithTasks.map((d) => d.id)}
         />

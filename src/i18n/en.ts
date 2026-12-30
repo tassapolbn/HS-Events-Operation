@@ -635,6 +635,7 @@ export const en = {
     sessionsIncluded: 'sessions kept'
   },
   notify: {
+    noAddress: 'No email address for this campus yet',
     sessionTitle: 'Send new work to the departments',
     newSinceLast: 'job(s) not sent yet',
     nothingNew: 'Every job in this session has already been sent. Tick anything you want to send again.',

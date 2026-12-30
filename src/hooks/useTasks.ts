@@ -15,6 +15,9 @@ export function useTaskMutations(eventId?: string) {
     if (eventId) queryClient.invalidateQueries({ queryKey: ['events', 'detail', eventId] });
   };
 
+  /** Goes up with every reload of the event, which tells a reload from before a save from the one after it */
+  const timesLoaded = () => queryClient.getQueryState(['events', 'detail', eventId])?.dataUpdateCount ?? 0;
+
   const createTask = useMutation({
     mutationFn: async (input: TaskInput): Promise<EventTask> => {
       const { data, error } = await supabase.from('event_tasks').insert(input).select().single();
@@ -33,6 +36,19 @@ export function useTaskMutations(eventId?: string) {
       return (data ?? []) as EventTask[];
     },
     onSuccess: invalidate
+  });
+
+  /**
+   * One new row at the foot of the sheet. Its id is made on the page, so it can be typed in at once:
+   * it waits its turn among the cell saves, and what is typed in it is saved after it.
+   */
+  const addTaskRow = useMutation({
+    scope: { id: `task-grid-${eventId}` },
+    mutationFn: async (row: TaskPatch) => {
+      const { error } = await supabase.from('event_tasks').insert(row);
+      if (error) throw error;
+    },
+    onSettled: invalidate
   });
 
   const insertTaskRows = useMutation({
@@ -100,7 +116,7 @@ export function useTaskMutations(eventId?: string) {
     onSuccess: invalidate
   });
 
-  return { createTask, createTasks, insertTaskRows, updateTask, updateTasks, deleteTask, deleteTasks, restoreTasks };
+  return { createTask, createTasks, addTaskRow, insertTaskRows, updateTask, updateTasks, deleteTask, deleteTasks, restoreTasks, timesLoaded };
 }
 
 export function useChecklist(taskId: string | undefined) {

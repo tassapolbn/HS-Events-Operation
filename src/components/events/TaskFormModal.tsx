@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
@@ -7,12 +7,14 @@ import { RichTextEditor } from '../editor/LazyRichTextEditor';
 import { AttachmentSection } from '../attachments/AttachmentSection';
 import { useLanguage } from '../../i18n';
 import { useTaskMutations } from '../../hooks/useTasks';
+import { useFormStart } from '../../hooks/useFormStart';
 import { useToast } from '../ui/Toast';
 import { useAuth } from '../../contexts/AuthContext';
 import { PRIORITIES, TASK_STATUSES } from '../../lib/constants';
 import { combineDateTime, extractTime } from '../../lib/utils';
 import type { Department, EventSession, EventTask, Priority, TaskStatus } from '../../types';
 import { formatDate } from '../../lib/utils';
+import { changedFields } from '../../lib/changedFields';
 import { SAVED_CONTACT_NAMES, SavedContactNames } from './SavedContactNames';
 
 interface TaskFormValues {
@@ -47,67 +49,79 @@ interface TaskFormModalProps {
   onSaveEventNotes: (html: string) => Promise<void>;
 }
 
+function toValues(task: EventTask): TaskFormValues {
+  return {
+    title: task.title,
+    department_id: task.department_id,
+    session_id: task.session_id ?? '',
+    description: task.description,
+    instructions: task.instructions,
+    work_location: task.work_location,
+    setup_location: task.setup_location,
+    assigned_staff: task.assigned_staff,
+    start_time: extractTime(task.start_time) ?? '',
+    completion_time: extractTime(task.completion_time) ?? '',
+    priority: task.priority,
+    status: task.status
+  };
+}
+
+function toInput(values: TaskFormValues, sessions: EventSession[], eventDate: string) {
+  const taskDate = sessions.find(session => session.id === values.session_id)?.session_date || eventDate;
+  return {
+    title: values.title.trim(),
+    department_id: values.department_id,
+    session_id: values.session_id || null,
+    description: values.description,
+    instructions: values.instructions,
+    work_location: values.work_location.trim(),
+    setup_location: values.setup_location.trim(),
+    assigned_staff: values.assigned_staff.trim(),
+    start_time: combineDateTime(taskDate, values.start_time || null),
+    completion_time: combineDateTime(taskDate, values.completion_time || null),
+    priority: values.priority,
+    status: values.status
+  };
+}
+
 export function TaskFormModal({ open, onClose, eventId, eventDate, departments, sessions, defaultDepartmentId, defaultSessionId, task, eventNotes, onSaveEventNotes }: TaskFormModalProps) {
   const { t, deptName, lang } = useLanguage();
   const { toast } = useToast();
   const { profile } = useAuth();
   const { createTask, updateTask } = useTaskMutations(eventId);
   const [notesDraft, setNotesDraft] = useState(eventNotes);
+  const notesStart = useRef(eventNotes);
 
   const { register, handleSubmit, control, reset, formState } = useForm<TaskFormValues>({
     defaultValues: emptyValues(defaultDepartmentId, defaultSessionId)
   });
 
   useEffect(() => {
-    if (open) setNotesDraft(eventNotes);
+    if (open) {
+      notesStart.current = eventNotes;
+      setNotesDraft(eventNotes);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    if (task) {
-      reset({
-        title: task.title,
-        department_id: task.department_id,
-        session_id: task.session_id ?? '',
-        description: task.description,
-        instructions: task.instructions,
-        work_location: task.work_location,
-        setup_location: task.setup_location,
-        assigned_staff: task.assigned_staff,
-        start_time: extractTime(task.start_time) ?? '',
-        completion_time: extractTime(task.completion_time) ?? '',
-        priority: task.priority,
-        status: task.status
-      });
-    } else {
-      reset(emptyValues(defaultDepartmentId, defaultSessionId));
-    }
-  }, [open, task, defaultDepartmentId, defaultSessionId, reset]);
+  const start = useFormStart(
+    open ? task?.id ?? 'new' : null,
+    task ? toValues(task) : emptyValues(defaultDepartmentId, defaultSessionId),
+    formState.isDirty,
+    reset
+  );
 
   const onSubmit = async (values: TaskFormValues) => {
-    const taskDate = sessions.find(session => session.id === values.session_id)?.session_date || eventDate;
-    const payload = {
-      title: values.title.trim(),
-      department_id: values.department_id,
-      session_id: values.session_id || null,
-      description: values.description,
-      instructions: values.instructions,
-      work_location: values.work_location.trim(),
-      setup_location: values.setup_location.trim(),
-      assigned_staff: values.assigned_staff.trim(),
-      start_time: combineDateTime(taskDate, values.start_time || null),
-      completion_time: combineDateTime(taskDate, values.completion_time || null),
-      priority: values.priority,
-      status: values.status
-    };
+    const payload = toInput(values, sessions, eventDate);
     try {
       if (task) {
-        await updateTask.mutateAsync({ id: task.id, ...payload });
+        if (!start.current) return;
+        const changes = changedFields(toInput(start.current, sessions, eventDate), payload);
+        if (Object.keys(changes).length > 0) await updateTask.mutateAsync({ id: task.id, ...changes });
       } else {
         await createTask.mutateAsync({ ...payload, event_id: eventId, created_by: profile?.id ?? null });
       }
-      if (notesDraft !== eventNotes) {
+      if (notesDraft !== notesStart.current) {
         await onSaveEventNotes(notesDraft);
       }
       toast(t('common.savedSuccess'));

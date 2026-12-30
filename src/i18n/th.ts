@@ -637,6 +637,7 @@ export const th: Dict = {
     sessionsIncluded: 'เก็บ Session ไว้'
   },
   notify: {
+    noAddress: 'ยังไม่มีอีเมลของวิทยาเขตนี้',
     sessionTitle: 'ส่งงานใหม่ให้แผนกที่เกี่ยวข้อง',
     newSinceLast: 'งานที่ยังไม่ได้แจ้ง',
     nothingNew: 'งานทุกชิ้นใน session นี้แจ้งไปแล้ว ถ้าต้องการส่งซ้ำให้ติ๊กเลือกได้',

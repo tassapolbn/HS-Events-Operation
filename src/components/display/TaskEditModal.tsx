@@ -1,5 +1,4 @@
 import { TaskNotifyPanel } from '../events/TaskNotifyPanel';
-import { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
@@ -7,8 +6,10 @@ import { Input, Select } from '../ui/Input';
 import { useLanguage } from '../../i18n';
 import { useToast } from '../ui/Toast';
 import { useTaskMutations } from '../../hooks/useTasks';
+import { useFormStart } from '../../hooks/useFormStart';
 import { TASK_STATUSES } from '../../lib/constants';
 import { combineDateTime, extractDate, extractTime, formatDate } from '../../lib/utils';
+import { changedFields } from '../../lib/changedFields';
 import type { DisplayDepartment, DisplayEvent, DisplayTask, TaskStatus } from '../../types';
 import { SAVED_CONTACT_NAMES, SavedContactNames } from '../events/SavedContactNames';
 
@@ -32,6 +33,40 @@ interface TaskEditModalProps {
   departments: DisplayDepartment[];
 }
 
+function toValues(task: DisplayTask): TaskEditValues {
+  return {
+    title: task.title,
+    department_id: task.department_id,
+    session_id: task.session_id ?? '',
+    assigned_staff: task.assigned_staff,
+    work_location: task.work_location,
+    setup_location: task.setup_location,
+    start_time: extractTime(task.start_time) ?? '',
+    completion_time: extractTime(task.completion_time) ?? '',
+    status: task.status
+  };
+}
+
+function toInput(values: TaskEditValues, event: DisplayEvent, task: DisplayTask) {
+  // Keep the milestone's own day: use the chosen session's date, or the day
+  // the task already had, then fall back to the event date.
+  const sessionDate = values.session_id
+    ? event.sessions.find((s) => s.id === values.session_id)?.session_date
+    : undefined;
+  const baseDate = sessionDate || extractDate(task.start_time) || event.event_date;
+  return {
+    title: values.title.trim(),
+    department_id: values.department_id,
+    session_id: values.session_id || null,
+    assigned_staff: values.assigned_staff.trim(),
+    work_location: values.work_location.trim(),
+    setup_location: values.setup_location.trim(),
+    start_time: combineDateTime(baseDate, values.start_time || null),
+    completion_time: combineDateTime(baseDate, values.completion_time || null),
+    status: values.status
+  };
+}
+
 /** Compact task editor for the display board. Writes the same event_tasks table. */
 export function TaskEditModal({ open, onClose, event, task, departments }: TaskEditModalProps) {
   const { t, deptName, lang } = useLanguage();
@@ -51,42 +86,18 @@ export function TaskEditModal({ open, onClose, event, task, departments }: TaskE
     }
   });
 
-  useEffect(() => {
-    if (!open || !task) return;
-    reset({
-      title: task.title,
-      department_id: task.department_id,
-      session_id: task.session_id ?? '',
-      assigned_staff: task.assigned_staff,
-      work_location: task.work_location,
-      setup_location: task.setup_location,
-      start_time: extractTime(task.start_time) ?? '',
-      completion_time: extractTime(task.completion_time) ?? '',
-      status: task.status
-    });
-  }, [open, task, reset]);
+  const start = useFormStart(
+    open && task ? task.id : null,
+    task ? toValues(task) : null,
+    formState.isDirty,
+    reset
+  );
 
   const onSubmit = async (values: TaskEditValues) => {
-    if (!event || !task) return;
-    // Keep the milestone's own day: use the chosen session's date, or the day
-    // the task already had, then fall back to the event date.
-    const sessionDate = values.session_id
-      ? event.sessions.find((s) => s.id === values.session_id)?.session_date
-      : undefined;
-    const baseDate = sessionDate || extractDate(task.start_time) || event.event_date;
+    if (!event || !task || !start.current) return;
     try {
-      await updateTask.mutateAsync({
-        id: task.id,
-        title: values.title.trim(),
-        department_id: values.department_id,
-        session_id: values.session_id || null,
-        assigned_staff: values.assigned_staff.trim(),
-        work_location: values.work_location.trim(),
-        setup_location: values.setup_location.trim(),
-        start_time: combineDateTime(baseDate, values.start_time || null),
-        completion_time: combineDateTime(baseDate, values.completion_time || null),
-        status: values.status
-      });
+      const changes = changedFields(toInput(start.current, event, task), toInput(values, event, task));
+      if (Object.keys(changes).length > 0) await updateTask.mutateAsync({ id: task.id, ...changes });
       toast(t('common.savedSuccess'));
       onClose();
     } catch {

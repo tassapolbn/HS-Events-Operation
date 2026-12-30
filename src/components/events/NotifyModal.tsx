@@ -5,24 +5,27 @@ import { Button } from '../ui/Button';
 import { useLanguage } from '../../i18n';
 import { useToast } from '../ui/Toast';
 import { useSendNotification } from '../../hooks/useNotifications';
+import { useDepartmentEmails } from '../../hooks/useDepartmentEmails';
 import { departmentIcon } from '../../lib/constants';
 import { cn } from '../../lib/utils';
-import type { Department } from '../../types';
+import type { Campus, Department } from '../../types';
 
 interface NotifyModalProps {
   open: boolean;
   onClose: () => void;
   type: 'event' | 'request';
   targetId: string;
+  campus: Campus;
   departments: Department[];
   /** Departments that actually have tasks (pre-checked) */
   suggestedIds?: string[];
 }
 
-export function NotifyModal({ open, onClose, type, targetId, departments, suggestedIds }: NotifyModalProps) {
+export function NotifyModal({ open, onClose, type, targetId, campus, departments, suggestedIds }: NotifyModalProps) {
   const { t, deptName } = useLanguage();
   const { toast } = useToast();
   const send = useSendNotification();
+  const { data: departmentEmails, isSuccess } = useDepartmentEmails(campus, open);
   const [selected, setSelected] = useState<Set<string>>(() => new Set(suggestedIds ?? []));
 
   const toggle = (id: string) => {
@@ -86,6 +89,7 @@ export function NotifyModal({ open, onClose, type, targetId, departments, sugges
         {departments.map((dept) => {
           const Icon = departmentIcon(dept.icon);
           const checked = selected.has(dept.id);
+          const emails = isSuccess ? departmentEmails[dept.id] ?? [] : [];
           return (
             <label
               key={dept.id}
@@ -111,11 +115,14 @@ export function NotifyModal({ open, onClose, type, targetId, departments, sugges
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">{deptName(dept)}</span>
                 <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                  {dept.emails.map((email) => (
+                  {emails.map((email) => (
                     <span key={email} className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
                       <Mail className="h-3 w-3" /> {email}
                     </span>
                   ))}
+                  {isSuccess && emails.length === 0 && (
+                    <span className="text-xs text-amber-700 dark:text-amber-300">{t('notify.noAddress')}</span>
+                  )}
                 </span>
               </span>
             </label>

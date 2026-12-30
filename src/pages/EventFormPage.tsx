@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Controller, useForm, type Path } from 'react-hook-form';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -6,6 +6,7 @@ import { ArrowLeft } from 'lucide-react';
 import { useEvent, useEventMutations, useEvents } from '../hooks/useEvents';
 import { useDepartments } from '../hooks/useDepartments';
 import { templateDataFromEvent, useTemplateMutations } from '../hooks/useTemplates';
+import { useFormStart } from '../hooks/useFormStart';
 import { useAuth } from '../contexts/AuthContext';
 import { useCampus } from '../contexts/CampusContext';
 import { useLanguage } from '../i18n';
@@ -20,7 +21,8 @@ import { CAMPUSES, CAMPUS_NAMES, EVENT_CATEGORIES, EVENT_STATUSES } from '../lib
 import { combineDateTime, extractDate, extractTime, formatDate } from '../lib/utils';
 import { sessionDaysForNewEvent, storedEndDate } from '../lib/eventDays';
 import { supabase } from '../lib/supabase';
-import type { Attachment, Campus, EventContact, EventStatus, EventWithTasks } from '../types';
+import { changedFields } from '../lib/changedFields';
+import type { Attachment, Campus, EventContact, EventStatus, EventRow, EventWithTasks } from '../types';
 
 /** The day a new event was started from, when that was a day on the calendar (?date=2026-12-24) */
 function useStartingDay(): string {
@@ -171,6 +173,75 @@ const emptySchedule = (): Record<ScheduleFieldName, ScheduleSlot> => ({
   breakdown_deadline: { date: '', time: '', note: '' }
 });
 
+function toValues(existing: EventRow): EventFormValues {
+  const schedule = emptySchedule();
+  for (const field of SCHEDULE_FIELDS) {
+    const iso = existing[field.name];
+    schedule[field.name] = {
+      date: extractDate(iso) ?? '',
+      time: extractTime(iso) ?? '',
+      note: existing[`${field.name}_note`] ?? ''
+    };
+    // When the milestone falls on the event date itself, leave the
+    // date box empty so the form stays clean and simple.
+    if (schedule[field.name].date === existing.event_date) {
+      schedule[field.name].date = '';
+    }
+  }
+  return {
+    name: existing.name,
+    category: existing.category,
+    campus: existing.campus ?? 'HSC',
+    event_date: existing.event_date,
+    end_date: existing.end_date ?? '',
+    location: existing.location,
+    schedule,
+    description: existing.description,
+    additional_notes: existing.additional_notes,
+    internal_notes: existing.internal_notes,
+    status: existing.status,
+    header_color: existing.header_color || '#1a3c5e',
+    header_text_color: existing.header_text_color || '#FFFFFF',
+    contacts: existing.contacts ?? []
+  };
+}
+
+function toInput(values: EventFormValues) {
+  const milestone = (name: ScheduleFieldName) => {
+    const slot = values.schedule[name];
+    if (!slot.time) return null;
+    return combineDateTime(slot.date || values.event_date, slot.time);
+  };
+  return {
+    name: values.name.trim(),
+    category: values.category,
+    campus: values.campus,
+    event_date: values.event_date,
+    end_date: storedEndDate(values.event_date, values.end_date),
+    location: values.location.trim(),
+    setup_start: milestone('setup_start'),
+    venue_ready: milestone('venue_ready'),
+    event_start: milestone('event_start'),
+    event_finish: milestone('event_finish'),
+    breakdown_start: milestone('breakdown_start'),
+    breakdown_deadline: milestone('breakdown_deadline'),
+    setup_start_note: values.schedule.setup_start.note.trim(),
+    venue_ready_note: values.schedule.venue_ready.note.trim(),
+    event_start_note: values.schedule.event_start.note.trim(),
+    event_finish_note: values.schedule.event_finish.note.trim(),
+    breakdown_start_note: values.schedule.breakdown_start.note.trim(),
+    breakdown_deadline_note: values.schedule.breakdown_deadline.note.trim(),
+    description: values.description,
+    additional_notes: values.additional_notes,
+    internal_notes: values.internal_notes,
+    status: values.status,
+    header_color: values.header_color,
+    header_text_color: values.header_text_color,
+    // Rows nobody filled in are not people, so they never reach the database
+    contacts: cleanContacts(values.contacts ?? [])
+  };
+}
+
 export function EventFormPage() {
   const { id } = useParams();
   const isEdit = !!id;
@@ -203,78 +274,20 @@ export function EventFormPage() {
     }
   });
 
-  useEffect(() => {
-    if (existing && isEdit) {
-      const schedule = emptySchedule();
-      for (const field of SCHEDULE_FIELDS) {
-        const iso = existing[field.name];
-        schedule[field.name] = {
-          date: extractDate(iso) ?? '',
-          time: extractTime(iso) ?? '',
-          note: existing[`${field.name}_note`] ?? ''
-        };
-        // When the milestone falls on the event date itself, leave the
-        // date box empty so the form stays clean and simple.
-        if (schedule[field.name].date === existing.event_date) {
-          schedule[field.name].date = '';
-        }
-      }
-      reset({
-        name: existing.name,
-        category: existing.category,
-        campus: existing.campus ?? 'HSC',
-        event_date: existing.event_date,
-        end_date: existing.end_date ?? '',
-        location: existing.location,
-        schedule,
-        description: existing.description,
-        additional_notes: existing.additional_notes,
-        internal_notes: existing.internal_notes,
-        status: existing.status,
-        header_color: existing.header_color || '#1a3c5e',
-        header_text_color: existing.header_text_color || '#FFFFFF',
-        contacts: existing.contacts ?? []
-      });
-    }
-  }, [existing, isEdit, reset]);
+  const start = useFormStart(
+    isEdit && existing ? existing.id : null,
+    isEdit && existing ? toValues(existing) : null,
+    formState.isDirty,
+    reset
+  );
 
   const onSubmit = async (values: EventFormValues) => {
-    const milestone = (name: ScheduleFieldName) => {
-      const slot = values.schedule[name];
-      if (!slot.time) return null;
-      return combineDateTime(slot.date || values.event_date, slot.time);
-    };
-    const payload = {
-      name: values.name.trim(),
-      category: values.category,
-      campus: values.campus,
-      event_date: values.event_date,
-      end_date: storedEndDate(values.event_date, values.end_date),
-      location: values.location.trim(),
-      setup_start: milestone('setup_start'),
-      venue_ready: milestone('venue_ready'),
-      event_start: milestone('event_start'),
-      event_finish: milestone('event_finish'),
-      breakdown_start: milestone('breakdown_start'),
-      breakdown_deadline: milestone('breakdown_deadline'),
-      setup_start_note: values.schedule.setup_start.note.trim(),
-      venue_ready_note: values.schedule.venue_ready.note.trim(),
-      event_start_note: values.schedule.event_start.note.trim(),
-      event_finish_note: values.schedule.event_finish.note.trim(),
-      breakdown_start_note: values.schedule.breakdown_start.note.trim(),
-      breakdown_deadline_note: values.schedule.breakdown_deadline.note.trim(),
-      description: values.description,
-      additional_notes: values.additional_notes,
-      internal_notes: values.internal_notes,
-      status: values.status,
-      header_color: values.header_color,
-      header_text_color: values.header_text_color,
-      // Rows nobody filled in are not people, so they never reach the database
-      contacts: cleanContacts(values.contacts ?? [])
-    };
+    const payload = toInput(values);
     try {
       if (isEdit && id) {
-        await updateEvent.mutateAsync({ id, ...payload });
+        if (!start.current) throw new Error('Not loaded');
+        const changes = changedFields(toInput(start.current), payload);
+        if (Object.keys(changes).length > 0) await updateEvent.mutateAsync({ id, ...changes });
         toast(t('common.savedSuccess'));
         navigate(`/events/${id}`);
       } else {
@@ -288,8 +301,8 @@ export function EventFormPage() {
               event_id: created.id,
               session_date: day,
               location: values.location.trim(),
-              start_time: index === 0 ? milestone('event_start') : null,
-              end_time: index === 0 ? milestone('event_finish') : null,
+              start_time: index === 0 ? payload.event_start : null,
+              end_time: index === 0 ? payload.event_finish : null,
               sort_order: 0
             }))
           );

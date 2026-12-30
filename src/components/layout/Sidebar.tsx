@@ -86,8 +86,8 @@ export function Sidebar({ open, onClose }: SidebarProps) {
   ];
 
   const row = 'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-300';
-  const quiet = 'text-white/80 hover:bg-white/[.08] hover:text-white';
-  const icon = 'h-[18px] w-[18px] shrink-0 transition-transform duration-200 ease-snap group-hover:translate-x-0.5';
+  const quiet = 'text-white/80 hover:bg-white/[.05] hover:text-white';
+  const icon = 'h-[18px] w-[18px] shrink-0 transition-[color,transform] duration-200 ease-snap group-hover:translate-x-0.5 group-aria-[current=page]:text-gold-300';
 
   return (
     <>
@@ -137,7 +137,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
               aria-hidden="true"
               style={highlight.style}
               className={cn(
-                'absolute left-0 top-0 -z-10 rounded-xl bg-gradient-to-b from-gold-300 to-gold-400 shadow-[inset_0_1px_0_rgba(255,255,255,.5),0_6px_16px_-8px_rgba(240,179,35,.7)]',
+                'absolute left-0 top-0 -z-10 rounded-xl bg-white/[.13]',
                 highlight.glide && 'transition-[transform,height] duration-300 ease-snap'
               )}
             />
@@ -149,7 +149,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
                   to={item.to}
                   end={item.to === '/'}
                   onClick={onClose}
-                  className={({ isActive }) => cn(row, isActive ? 'font-bold text-navy-950' : quiet)}
+                  className={({ isActive }) => cn(row, isActive ? 'font-semibold text-white' : quiet)}
                 >
                   <item.icon className={icon} />
                   <span className="min-w-0 flex-1">{item.label}</span>

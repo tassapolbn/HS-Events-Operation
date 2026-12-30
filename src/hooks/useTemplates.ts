@@ -173,9 +173,9 @@ export function useTemplateMutations() {
       eventDate: string;
       departments: Department[];
       userId: string;
-      overrides?: {
+      overrides: {
         name?: string;
-        campus?: Campus;
+        campus: Campus;
         header_color?: string;
         header_text_color?: string;
         contacts?: EventContact[];

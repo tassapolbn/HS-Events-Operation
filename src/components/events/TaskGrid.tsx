@@ -3,9 +3,12 @@ import { Segmented } from '../ui/Segmented';
 import { TaskBoardGrid } from './TaskBoardGrid';
 import { JobSuggestionList } from './JobSuggestionList';
 import { useJobHistory } from '../../hooks/useJobHistory';
+import { useUnsavedText } from '../../hooks/useUnsavedText';
 import { suggestJobs, type JobIndex } from '../../lib/jobSuggestions';
 import { inverseGridEntry, type GridHistoryEntry } from '../../lib/gridHistory';
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { followRows, nextRow } from '../../lib/followSelection';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import {
   ArrowDownToLine, Check, ClipboardPaste, Columns3, Copy, CopyPlus, EyeOff, GripVertical, Keyboard, Layers,
   LayoutGrid, List, Maximize2, Plus, Replace, Trash2, Undo2, Redo2, MoreHorizontal, Search, Table2, ChevronDown,
@@ -21,7 +24,7 @@ import { useSessionMutations } from '../../hooks/useSessions';
 import { nextOrderOnDay } from '../../lib/sessionOrder';
 import { sessionColor, WHOLE_EVENT_COLOR } from '../../lib/sessionColors';
 import { PRIORITIES, TASK_STATUSES, TASK_STATUS_DOTS } from '../../lib/constants';
-import { cn, combineDateTime, darkenColor, extractTime, formatDate, lightenColor } from '../../lib/utils';
+import { cn, combineDateTime, darkenColor, extractTime, formatDate, lightenColor, randomId, typingElsewhere } from '../../lib/utils';
 import { filterOptions, matchOption, normalizeTimeInput, parseClipboardTable, toClipboardTable } from '../../lib/grid';
 import { copyTasks, getTaskClipboard, taskToClipboardItem, useTaskClipboard } from '../../lib/taskClipboard';
 import type { Department, EventSession, EventTask, Priority, TaskStatus } from '../../types';
@@ -178,13 +181,16 @@ interface TaskGridProps {
 }
 
 export function TaskGrid({
-  eventId, eventDate, tasks, departments, sessions, canEdit, onOpenTask, onEditTask, onAddSession, renderSessionTools
+  eventId, eventDate, tasks: savedTasks, departments, sessions, canEdit, onOpenTask, onEditTask, onAddSession, renderSessionTools
 }: TaskGridProps) {
   const { t, deptName, lang } = useLanguage();
   const { toast } = useToast();
   const { profile } = useAuth();
-  const { createTasks, insertTaskRows, updateTasks, deleteTasks, restoreTasks } = useTaskMutations(eventId);
+  const { createTasks, addTaskRow, insertTaskRows, updateTasks, deleteTasks, restoreTasks, timesLoaded } = useTaskMutations(eventId);
   const { createSession } = useSessionMutations(eventId);
+  const rowsBusy = insertTaskRows.isPending || createTasks.isPending || deleteTasks.isPending || restoreTasks.isPending;
+  const busy = rowsBusy || updateTasks.isPending || addTaskRow.isPending;
+  const { notSaved, jobRemoved, jobHidden, sheetChanged } = useUnsavedText();
   const clipboard = useTaskClipboard();
   /** Each department's past jobs, suggested while a Title cell is typed in */
   const jobIndex = useJobHistory(canEdit);
@@ -201,7 +207,15 @@ export function TaskGrid({
   const [context, setContext] = useState<{x: number; y: number} | null>(null);
   const undoStack = useRef<UndoEntry[]>([]);
   const dragMode = useRef<'none' | 'select' | 'fill'>('none');
-  const focusAfterCreate = useRef<{ id: string; field: GridField } | null>(null);
+  /** The new row to go on in, unless the selection has been moved from where it was */
+  const focusAfterCreate = useRef<{ id: string; field: GridField; from: Selection | null } | null>(null);
+  /**
+   * What the next reload brings of this person's own: rows taken away, which leaves the place to
+   * the next one, or a row that went to another department or session, which is then shown.
+   */
+  const ownChange = useRef<{ kind: 'removed' | 'moved'; at: number } | null>(null);
+  const skipScroll = useRef(false);
+  const editDraft = useRef<string | null>(null);
 
   const [search, setSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('');
@@ -217,8 +231,20 @@ export function TaskGrid({
   const [columnMenuOpen, setColumnMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [sel, setSel] = useState<Selection | null>(null);
-  const [editing, setEditing] = useState<{ r: number; c: number; initial: string | null; version?: number } | null>(null);
+  const [editing, setEditing] = useState<{ taskId: string; c: number; selection: string; initial: string | null; version?: number } | null>(null);
   const [pending, setPending] = useState<Record<string, Partial<RowValues>>>({});
+  /** Pending values the database has taken, with the reload count. The reload after it shows what it holds, a colleague's later change included */
+  const confirmed = useRef(new Map<string, { value: string; at: number }>());
+  /** The number of the last save of each cell. When an earlier one fails, the later text is the one that counts */
+  const lastSave = useRef(new Map<string, number>());
+  const saveCount = useRef(0);
+  /** Rows made by Enter on the last row: on the sheet at once, in the database a moment later */
+  const [coming, setComing] = useState<Array<{ task: EventTask; savedAt: number | null }>>([]);
+  const tasks = useMemo(() => {
+    const saved = new Set(savedTasks.map((task) => task.id));
+    const added = coming.map(({ task }) => task).filter((task) => !saved.has(task.id));
+    return added.length > 0 ? [...savedTasks, ...added] : savedTasks;
+  }, [savedTasks, coming]);
   const [fillTo, setFillTo] = useState<{ r: number; c: number } | null>(null);
   const [undoDepth, setUndoDepth] = useState(0);
   // Find and replace, over the whole sheet or just the selected cells
@@ -337,11 +363,40 @@ export function TaskGrid({
     return { rows: built, bands: labels };
   }, [tasks, departments, sessions, pending, sessionLabel, t, search, departmentFilter, sessionFilter]);
 
-  useEffect(() => { setSel(null); setEditing(null); setContext(null); }, [search, departmentFilter, sessionFilter]);
+  useLayoutEffect(() => { setSel(null); setEditing(null); setContext(null); }, [search, departmentFilter, sessionFilter]);
   const visibleIds = rows.map(row => row.task.id).join('|');
   useEffect(() => { setContext(null); }, [visibleIds, hiddenColumns]);
 
   const rowById = useMemo(() => new Map(rows.map((row) => [row.task.id, row])), [rows]);
+
+  // When the jobs are reloaded the selection goes with them, so what is typed or deleted next
+  // hits the row that was picked, never one that slid into its place.
+  const shown = useRef({ tasks, sessions, departments, ids: [] as string[] });
+  useLayoutEffect(() => {
+    const before = shown.current;
+    shown.current = { tasks, sessions, departments, ids: rows.map((row) => row.task.id) };
+    // Sessions put in another order move the rows as well, with every job unchanged
+    if (before.tasks === tasks && before.sessions === sessions && before.departments === departments) return;
+    // A reload that was under way before the change does not know about it yet
+    const own = ownChange.current && ownChange.current.at < timesLoaded() ? ownChange.current.kind : null;
+    if (own) ownChange.current = null;
+    if (!sel) return;
+    const next = followRows(before.ids, shown.current.ids, sel)
+      ?? (own === 'removed' ? nextRow(before.ids, shown.current.ids, sel) : null);
+    if (next && next.r === sel.r && next.r2 === sel.r2) return;
+    // A colleague's change never scrolls the view away from what is being read
+    skipScroll.current = own !== 'moved';
+    setSel(next);
+  }, [tasks, sessions, departments, rows, sel]);
+
+  // The cell being typed in belongs to its job. Once the job is off the sheet, the text goes into a message
+  useEffect(() => {
+    if (!editing || rowById.has(editing.taskId)) return;
+    const draft = columns[editing.c]?.type === 'select' ? null : editDraft.current;
+    if (tasks.some((task) => task.id === editing.taskId)) jobHidden(draft);
+    else jobRemoved(draft);
+    setEditing(null);
+  });
 
   /** The session colour a row carries down its left edge */
   const rowColor = useCallback(
@@ -349,8 +404,16 @@ export function TaskGrid({
     [sessions]
   );
 
-  // Drop optimistic values once the server confirms them
-  useEffect(() => {
+  // Drop optimistic values and rows once the server confirms them
+  useLayoutEffect(() => {
+    const loads = timesLoaded();
+    const saved = new Set(savedTasks.map((task) => task.id));
+    setComing((prev) => {
+      const left = prev.filter(({ task, savedAt }) => !saved.has(task.id) && (savedAt === null || savedAt >= loads));
+      return left.length < prev.length ? left : prev;
+    });
+    const taken = new Map([...confirmed.current].filter(([, { at }]) => at < loads));
+    for (const cell of taken.keys()) confirmed.current.delete(cell);
     setPending((prev) => {
       const ids = Object.keys(prev);
       if (ids.length === 0) return prev;
@@ -366,7 +429,7 @@ export function TaskGrid({
         const remaining: Partial<RowValues> = {};
         let kept = 0;
         for (const [field, value] of Object.entries(prev[id]) as Array<[GridField, string]>) {
-          if (server[field] === value) changed = true;
+          if (server[field] === value || taken.get(`${id} ${field}`)?.value === value) changed = true;
           else {
             remaining[field] = value;
             kept += 1;
@@ -377,7 +440,7 @@ export function TaskGrid({
       }
       return changed ? next : prev;
     });
-  }, [tasks]);
+  }, [savedTasks]);
 
   // Keep the selection inside the grid as rows come and go
   useEffect(() => {
@@ -398,17 +461,20 @@ export function TaskGrid({
     });
   }, [rows.length, columns.length]);
 
-  // After a row is created, put the cursor in it so typing can continue
-  useEffect(() => {
+  // After a row is created, put the cursor in it so typing can continue, unless the person
+  // has already gone on to another cell or another field
+  useLayoutEffect(() => {
     const target = focusAfterCreate.current;
     if (!target) return;
     const rowIndex = rows.findIndex((row) => row.task.id === target.id);
     if (rowIndex === -1) return;
     const colIndex = columns.findIndex((column) => column.field === target.field);
     focusAfterCreate.current = null;
+    if (editing || (sel && sel !== target.from) || typingElsewhere(containerRef.current)) return;
+    skipScroll.current = false;
     setSel({ r: rowIndex, c: Math.max(colIndex, 0), r2: rowIndex, c2: Math.max(colIndex, 0) });
     containerRef.current?.focus();
-  }, [rows, columns, undoDepth]);
+  }, [rows, columns, undoDepth, editing, sel]);
 
   // End a drag even if the pointer leaves the table
   useEffect(() => {
@@ -422,7 +488,9 @@ export function TaskGrid({
   });
 
   useEffect(() => {
-    if (!sel) return;
+    const skip = skipScroll.current;
+    skipScroll.current = false;
+    if (!sel || skip) return;
     const cell = containerRef.current?.querySelector(`[data-cell="${sel.r}-${sel.c}"]`);
     (cell as HTMLElement | null)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [sel]);
@@ -521,9 +589,9 @@ export function TaskGrid({
   // ---------- writing ----------
 
   const toDbPatch = useCallback(
-    (values: Partial<RowValues>, task?: EventTask): TaskInput => {
+    (values: Partial<RowValues>, current?: RowValues): TaskInput => {
       const patch: TaskInput = {};
-      const sessionId = values.session_id !== undefined ? values.session_id : task?.session_id;
+      const sessionId = values.session_id ?? current?.session_id;
       const date = sessions.find(session => session.id === sessionId)?.session_date ?? eventDate;
       for (const [field, value] of Object.entries(values) as Array<[GridField, string]>) {
         switch (field) {
@@ -562,9 +630,9 @@ export function TaskGrid({
             break;
         }
       }
-      if ('session_id' in values && task) {
-        if (!('start_time' in values)) patch.start_time = combineDateTime(date, extractTime(task.start_time));
-        if (!('completion_time' in values)) patch.completion_time = combineDateTime(date, extractTime(task.completion_time));
+      if ('session_id' in values && current) {
+        if (!('start_time' in values)) patch.start_time = combineDateTime(date, current.start_time || null);
+        if (!('completion_time' in values)) patch.completion_time = combineDateTime(date, current.completion_time || null);
       }
       return patch;
     },
@@ -584,13 +652,20 @@ export function TaskGrid({
       const real = changes.filter((change) => Object.keys(change.values).length > 0);
       if (!canEdit || real.length === 0) return;
 
+      // The row as it is on screen, with the cells that are still being saved
+      const current = new Map(real.map(({ id }) => {
+        const task = tasks.find((item) => item.id === id);
+        return [id, rowById.get(id)?.values ?? (task && toRowValues(task))];
+      }));
       const before = real.map(({ id, values }) => {
-        const row = rowById.get(id);
-        const source = row?.values ?? (tasks.find(task => task.id === id) ? toRowValues(tasks.find(task => task.id === id)!) : undefined);
+        const source = current.get(id);
         const previous: Partial<RowValues> = {};
         if (source) for (const field of Object.keys(values) as GridField[]) previous[field] = source[field];
         return { id, values: previous };
       });
+      const save = (saveCount.current += 1);
+      const cells = real.flatMap(({ id, values }) => (Object.entries(values) as Array<[GridField, string]>).map(([field, value]) => ({ id, field, value })));
+      for (const { id, field } of cells) lastSave.current.set(`${id} ${field}`, save);
 
       setPending((prev) => {
         const next = { ...prev };
@@ -600,27 +675,38 @@ export function TaskGrid({
       setSaveFailed(false);
 
       try {
-        const patches: TaskPatch[] = real.map(({ id, values }) => ({ id, ...toDbPatch(values, tasks.find(task => task.id === id)) }));
+        const patches: TaskPatch[] = real.map(({ id, values }) => ({ id, ...toDbPatch(values, current.get(id)) }));
         await updateTasks.mutateAsync(patches);
+        for (const { id, values } of real) for (const [field, value] of Object.entries(values)) confirmed.current.set(`${id} ${field}`, { value, at: timesLoaded() });
+        if (real.some(({ values }) => values.department_id !== undefined || values.session_id !== undefined)) ownChange.current = { kind: 'moved', at: timesLoaded() };
         if (undoable) pushUndo({ kind: 'update', patches: before });
         return true;
       } catch {
+        // A cell typed in again since has its later text on the way, and that is the one that counts
+        const missing = cells.filter(({ id, field }) => lastSave.current.get(`${id} ${field}`) === save);
+        if (missing.length === 0) return true;
         setSaveFailed(true);
         setPending((prev) => {
           const next = { ...prev };
-          for (const { id, values } of real) {
-            const entry = { ...(next[id] ?? {}) };
-            for (const field of Object.keys(values) as GridField[]) delete entry[field];
+          for (const { id, field } of missing) {
+            const entry = { ...next[id] };
+            delete entry[field];
             if (Object.keys(entry).length > 0) next[id] = entry;
             else delete next[id];
           }
           return next;
         });
+        if (missing.length < cells.length) {
+          // The person has gone on, so the other texts go into a message
+          const texts = missing.filter(({ field }) => COLUMNS.find((column) => column.field === field)?.type !== 'select').map(({ value }) => value);
+          notSaved([...new Set(texts.filter(Boolean))].join(', '));
+          return true;
+        }
         toast(t('common.errorGeneric'), 'error');
         return false;
       }
     },
-    [canEdit, rowById, pushUndo, toDbPatch, updateTasks, toast, t, tasks]
+    [canEdit, rowById, pushUndo, toDbPatch, updateTasks, notSaved, toast, t, tasks]
   );
 
   const nextSortOrder = useCallback(
@@ -689,9 +775,18 @@ export function TaskGrid({
     else selectCell(sel.r + dr, sel.c + dc);
   };
 
+  const inSelection = (r: number, c: number) =>
+    !!bounds && r >= bounds.top && r <= bounds.bottom && c >= bounds.left && c <= bounds.right;
+
+  /** The jobs a Ctrl+Enter writes to: the selected rows, or only the one being typed in */
+  const fillIds = (r: number) => (bounds && r >= bounds.top && r <= bounds.bottom ? rows.slice(bounds.top, bounds.bottom + 1) : rows.slice(r, r + 1))
+    .map((row) => row.task.id);
+
   const startEdit = (r: number, c: number, initial: string | null = null) => {
-    if (!canEdit || busy || !rows[r] || !columns[c]) return;
-    setEditing({ r, c, initial, version: ++editVersion.current });
+    // The next cell can be typed in while one is being saved, but not while rows come and go
+    if (!canEdit || rowsBusy || actionBusy.current || historyBusy.current || !rows[r] || !columns[c]) return;
+    editDraft.current = initial;
+    setEditing({ taskId: rows[r].task.id, c, selection: JSON.stringify(fillIds(r)), initial, version: ++editVersion.current });
   };
 
   // ---------- clipboard ----------
@@ -726,8 +821,8 @@ export function TaskGrid({
     stashSelectedTasks();
   };
 
-  const applyTable = async (table: string[][]) => {
-    if (!bounds || !canEdit || busy || table.length === 0) return false;
+  const applyTable = async (table: string[][], behindOthers = false) => {
+    if (!bounds || !canEdit || (busy && !behindOthers) || table.length === 0) return false;
 
     // Validate the complete paste before changing any cells.
     const single = table.length === 1 && table[0].length === 1;
@@ -947,15 +1042,47 @@ export function TaskGrid({
 
   // ---------- rows ----------
 
-  const addRows = async (count = 1, focusField: GridField = 'title', from?: RowValues) => {
+  /** A new row belongs to what is filtered on, else to the department and the session of the row above it */
+  const newRowValues = (above?: RowValues): RowValues => ({
+    ...emptyValues(),
+    department_id: departmentFilter || above?.department_id || departments[0]?.id || '',
+    session_id: sessionFilter !== 'all' ? sessionFilter : above?.session_id ?? ''
+  });
+
+  /**
+   * Enter on the last row goes on in a new one. It is on the sheet at once, so it can be typed in
+   * straight away; the database gets it right after the cell above it.
+   */
+  const goOnBelow = async (above: RowValues, c: number) => {
+    setSearch('');
+    const values = newRowValues(above);
+    const row: TaskPatch = { ...toInsert(values, nextSortOrder(values.session_id, values.department_id)), id: randomId() };
+    const now = new Date().toISOString();
+    focusAfterCreate.current = { id: row.id, field: columns[c].field, from: sel };
+    setComing((prev) => [...prev, { task: { ...row, created_at: now, updated_at: now, deleted_at: null } as EventTask, savedAt: null }]);
+    try {
+      await addTaskRow.mutateAsync(row);
+      setComing((prev) => prev.map((item) => (item.task.id === row.id ? { ...item, savedAt: timesLoaded() } : item)));
+      pushUndo({ kind: 'create', ids: [row.id] });
+    } catch {
+      toast(t('common.errorGeneric'), 'error');
+      const typed = latest.current.editing;
+      flushSync(() => {
+        if (typed?.taskId === row.id) {
+          notSaved(columns[typed.c]?.type === 'select' ? null : editDraft.current);
+          setEditing(null);
+        }
+        // The cursor goes back to the row above
+        ownChange.current = { kind: 'removed', at: -1 };
+        setComing((prev) => prev.filter((item) => item.task.id !== row.id));
+      });
+    }
+  };
+
+  const addRows = async (count = 1) => {
     if (!canEdit || busy || actionBusy.current) return;
     setSearch('');
-    const reference = from ?? rows[bounds?.bottom ?? rows.length - 1]?.values;
-    const seed: RowValues = {
-      ...emptyValues(),
-      department_id: departmentFilter || reference?.department_id || departments[0]?.id || '',
-      session_id: sessionFilter !== 'all' ? sessionFilter : reference?.session_id ?? ''
-    };
+    const seed = newRowValues(rows[bounds?.bottom ?? rows.length - 1]?.values);
     if (!seed.department_id) {
       toast(t('validation.departmentRequired'), 'error');
       return;
@@ -965,7 +1092,7 @@ export function TaskGrid({
     try {
       const created = await createTasks.mutateAsync(inserts);
       pushUndo({ kind: 'create', ids: created.map((task) => task.id) });
-      if (created[0]) focusAfterCreate.current = { id: created[0].id, field: focusField };
+      if (created[0]) focusAfterCreate.current = { id: created[0].id, field: 'title', from: sel };
     } catch {
       toast(t('common.errorGeneric'), 'error');
     }
@@ -988,7 +1115,7 @@ export function TaskGrid({
     try {
       const created = await createTasks.mutateAsync(inserts);
       pushUndo({ kind: 'create', ids: created.map((task) => task.id) });
-      if (created[0]) focusAfterCreate.current = { id: created[0].id, field: 'title' };
+      if (created[0]) focusAfterCreate.current = { id: created[0].id, field: 'title', from: sel };
       toast(`${t('grid.duplicated')} ${created.length}`);
     } catch {
       toast(t('common.errorGeneric'), 'error');
@@ -1001,6 +1128,7 @@ export function TaskGrid({
     if (ids.length === 0) return;
     try {
       await deleteTasks.mutateAsync(ids);
+      ownChange.current = { kind: 'removed', at: timesLoaded() };
       pushUndo({ kind: 'delete', ids });
       toast(t('grid.deletedUndoHint'));
     } catch {
@@ -1037,7 +1165,7 @@ export function TaskGrid({
     try {
       const created = await createTasks.mutateAsync(inserts);
       pushUndo({ kind: 'create', ids: created.map((task) => task.id) });
-      if (created[0]) focusAfterCreate.current = { id: created[0].id, field: 'title' };
+      if (created[0]) focusAfterCreate.current = { id: created[0].id, field: 'title', from: sel };
       toast(`${t('grid.pasted')} ${created.length}`);
     } catch {
       toast(t('common.errorGeneric'), 'error');
@@ -1055,8 +1183,14 @@ export function TaskGrid({
       const values = new Map(tasks.map(task => [task.id, {...toRowValues(task), ...pending[task.id]}]));
       const inverse = inverseGridEntry(entry, values);
       if (entry.kind === 'update' && !(await commitUpdates(entry.patches, false))) return;
-      if (entry.kind === 'create') await deleteTasks.mutateAsync(entry.ids);
-      if (entry.kind === 'delete') await restoreTasks.mutateAsync(entry.ids);
+      if (entry.kind === 'create') {
+        await deleteTasks.mutateAsync(entry.ids);
+        ownChange.current = { kind: 'removed', at: timesLoaded() };
+      }
+      if (entry.kind === 'delete') {
+        await restoreTasks.mutateAsync(entry.ids);
+        if (entry.ids[0]) focusAfterCreate.current = { id: entry.ids[0], field: columns[sel?.c ?? 0]?.field ?? 'title', from: sel };
+      }
       from.current.pop();
       to.current.push(inverse);
       setUndoDepth(undoStack.current.length); setRedoDepth(redoStack.current.length);
@@ -1075,7 +1209,7 @@ export function TaskGrid({
       const created = await insertTaskRows.mutateAsync({anchorId: anchor.task.id, position, count});
       pushUndo({kind: 'create', ids: created.map(task => task.id)});
       setSearch('');
-      if (created[0]) focusAfterCreate.current = {id: created[0].id, field:'title'};
+      if (created[0]) focusAfterCreate.current = {id: created[0].id, field:'title', from: sel};
     } catch { toast(t('common.errorGeneric'), 'error'); }
     finally { actionBusy.current = false; }
   };
@@ -1121,6 +1255,7 @@ export function TaskGrid({
         );
       }
       await deleteTasks.mutateAsync([row.task.id]);
+      ownChange.current = { kind: 'removed', at: timesLoaded() };
       toast(
         followers.length > 0
           ? `${t('grid.sessionCreated')} · ${followers.length} ${t('grid.rowsMovedIn')}`
@@ -1257,7 +1392,7 @@ export function TaskGrid({
     if (mod && ['Home','End'].includes(key)) { event.preventDefault(); if (rows.length) selectCell(key === 'Home' ? 0 : rows.length-1, key === 'Home' ? 0 : columns.length-1, event.shiftKey); return; }
     if (event.shiftKey && key === ' ' && sel) { event.preventDefault(); setSel({...sel,c:0,c2:columns.length-1}); return; }
     if (mod && key === ' ' && sel) { event.preventDefault(); setSel({...sel,r:0,r2:rows.length-1}); return; }
-    if (busy && (mod || ['Delete','Backspace','Enter','F2'].includes(key))) { event.preventDefault(); return; }
+    if (busy && (mod || ['Delete','Backspace'].includes(key))) { event.preventDefault(); return; }
     if (mod && event.altKey && ['ArrowUp','ArrowDown'].includes(key)) { event.preventDefault(); void insertRows(key === 'ArrowUp' ? 'above' : 'below'); return; }
     if (mod && event.altKey && key === 'Backspace') { event.preventDefault(); void removeRows(); return; }
     if (mod && key.toLowerCase() === 's') { event.preventDefault(); return; }
@@ -1336,42 +1471,78 @@ export function TaskGrid({
     }
   };
 
+  /** The sheet as it is now, for a save that ends after a reload */
+  const latest = useRef({ rows, columns, editing, selectCell, inSelection, fillIds });
+  latest.current = { rows, columns, editing, selectCell, inSelection, fillIds };
+
   const commitEdit = async (raw: string, direction: 'down' | 'up' | 'right' | 'left' | 'stay' | 'fill') => {
     const cell = editing;
     setEditing(null);
     containerRef.current?.focus();
     if (!cell) return false;
     const column = columns[cell.c];
-    const row = rows[cell.r];
+    const r = rows.findIndex((item) => item.task.id === cell.taskId);
+    const row = rows[r];
     if (!column || !row) return false;
+
+    const reopen = (selection: string, c = cell.c) => {
+      editDraft.current = raw;
+      setEditing({ ...cell, c, selection, initial: raw, version: ++editVersion.current });
+    };
+    /** Text that was not saved goes back into its cell, or into a message once the person has moved on */
+    const giveBack = () => {
+      const sheet = latest.current;
+      const at = sheet.rows.findIndex((item) => item.task.id === cell.taskId);
+      const c = sheet.columns.indexOf(column);
+      if (at === -1 || c === -1 || (sheet.editing && sheet.editing !== cell) || typingElsewhere(containerRef.current)) {
+        notSaved(column.type === 'select' ? null : raw);
+        return;
+      }
+      // Drawn at once: a key pressed before the next drawing would start a new text in place of this one
+      flushSync(() => {
+        const block = direction === 'fill' && sheet.inSelection(at, c);
+        if (!block) sheet.selectCell(at, c);
+        reopen(JSON.stringify(block ? sheet.fillIds(at) : [cell.taskId]), c);
+      });
+    };
 
     const parsed = column.type === 'select' ? parseCellInput(column, raw) : column.type === 'time' ? normalizeTimeInput(raw) : raw;
     if (parsed === null) {
       toast(lang === 'th' ? 'ไม่มีตัวเลือกนี้ในรายการ' : 'Not in the list. Pick one of the options.', 'error');
-      setEditing({ ...cell, initial: raw, version: ++editVersion.current });
+      reopen(cell.selection);
       return false;
     }
     if (column.type === 'time' && raw.trim() && !parsed) {
       toast(lang === 'th' ? 'กรุณาใส่เวลา เช่น 09:30' : 'Enter a valid time, e.g. 09:30', 'error');
-      setEditing({ ...cell, initial: raw, version: ++editVersion.current });
+      reopen(cell.selection);
       return false;
     }
-    if (direction === 'fill') { const saved = await applyTable([[parsed]]); if (!saved) setEditing({...cell,initial:raw,version:++editVersion.current}); return saved; }
-    const changed = parsed !== row.values[column.field];
-    if (changed && !(await commitUpdates([{ id: row.task.id, values: { [column.field]: parsed } }]))) { setEditing({...cell, initial:raw, version: ++editVersion.current}); return false; }
-
-    if (direction === 'stay') return true;
-    if (direction === 'down') {
-      if (cell.r === rows.length - 1) {
-        if (changed && parsed.trim() !== '') await addRows(1, column.field, row.values);
-        return;
+    if (direction === 'fill' && bounds && inSelection(r, cell.c)) {
+      if (cell.selection !== JSON.stringify(fillIds(r))) {
+        sheetChanged();
+        giveBack();
+        return false;
       }
-      selectCell(cell.r + 1, cell.c);
-      return;
+      // Behind the save of the cell before this one, but for the jobs selected now: by its turn the person can be elsewhere
+      const filled = await applyTable([[parsed]], true);
+      if (!filled) giveBack();
+      return filled;
     }
-    if (direction === 'up') selectCell(cell.r - 1, cell.c);
-    if (direction === 'right') selectCell(cell.c === columns.length - 1 ? cell.r + 1 : cell.r, (cell.c + 1) % columns.length);
-    if (direction === 'left') selectCell(cell.c === 0 ? cell.r - 1 : cell.r, cell.c === 0 ? columns.length - 1 : cell.c - 1);
+
+    const changed = parsed !== row.values[column.field];
+    // Enter on the last row goes on in a new one
+    const last = direction === 'down' && r === rows.length - 1;
+    // The next cell can be typed in at once, while this one is still being saved
+    if (direction === 'down' && !last) selectCell(r + 1, cell.c);
+    if (direction === 'up') selectCell(r - 1, cell.c);
+    if (direction === 'right') selectCell(cell.c === columns.length - 1 ? r + 1 : r, (cell.c + 1) % columns.length);
+    if (direction === 'left') selectCell(cell.c === 0 ? r - 1 : r, cell.c === 0 ? columns.length - 1 : cell.c - 1);
+    if (!changed) return true;
+    const saving = commitUpdates([{ id: row.task.id, values: { [column.field]: parsed } }]);
+    if (last && parsed.trim() !== '') void goOnBelow(row.values, cell.c);
+    const saved = (await saving) === true;
+    if (!saved) giveBack();
+    return saved;
   };
 
   const cancelEdit = () => {
@@ -1381,8 +1552,6 @@ export function TaskGrid({
 
   // ---------- render ----------
 
-  const inSelection = (r: number, c: number) =>
-    !!bounds && r >= bounds.top && r <= bounds.bottom && c >= bounds.left && c <= bounds.right;
   const fillPreview = useMemo(() => {
     if (!fillTo || !bounds) return null;
     const axis = fillAxis(fillTo);
@@ -1396,7 +1565,6 @@ export function TaskGrid({
   const inFillPreview = (r: number, c: number) =>
     !!fillPreview && r >= fillPreview.top && r <= fillPreview.bottom && c >= fillPreview.left && c <= fillPreview.right;
 
-  const busy = insertTaskRows.isPending || createTasks.isPending || updateTasks.isPending || deleteTasks.isPending || restoreTasks.isPending;
   const selectedRowCount = bounds ? bounds.bottom - bounds.top + 1 : 0;
 
   const text = (th: string, en: string) => lang === 'th' ? th : en;
@@ -1457,7 +1625,7 @@ export function TaskGrid({
         <TaskBoardGrid
           eventId={eventId}
           eventDate={eventDate}
-          tasks={tasks}
+          tasks={savedTasks}
           departments={departments}
           sessions={sessions}
           canEdit={canEdit}
@@ -1848,8 +2016,8 @@ export function TaskGrid({
                     </td>
                     {columns.map((column, c) => {
                       const selected = inSelection(r, c);
-                      const active = !!sel && sel.r === r && sel.c === c;
-                      const isEditing = !!editing && editing.r === r && editing.c === c;
+                      const isEditing = !!editing && editing.taskId === row.task.id && editing.c === c;
+                      const active = editing ? isEditing : !!sel && sel.r === r && sel.c === c;
                       const isFillCorner = !!bounds && r === bounds.bottom && c === bounds.right;
                       const frozen = c === 0;
                       return (
@@ -1892,6 +2060,7 @@ export function TaskGrid({
                               value={row.values[column.field]}
                               initial={editing?.initial ?? null}
                               options={choicesFor(column.field)}
+                              onDraft={(draft) => { editDraft.current = draft; }}
                               onCommit={commitEdit}
                               onCancel={cancelEdit}
                               jobIndex={jobIndex}
@@ -2010,6 +2179,8 @@ interface CellEditorProps {
   value: string;
   initial: string | null;
   options: Array<{ value: string; label: string; labels: string[] }>;
+  /** Told of every change, in case the job is removed while its cell is being typed in */
+  onDraft: (draft: string) => void;
   onCommit: (raw: string, direction: 'down' | 'up' | 'right' | 'left' | 'stay' | 'fill') => void;
   onCancel: () => void;
   /** Past jobs per department, suggested while a Title cell is typed in */
@@ -2019,7 +2190,7 @@ interface CellEditorProps {
 }
 
 function CellEditor({
-  column, value, initial, options, onCommit, onCancel, onContextMenu, jobIndex, departmentId
+  column, value, initial, options, onDraft, onCommit, onCancel, onContextMenu, jobIndex, departmentId
 }: CellEditorProps) {
   const { t, lang } = useLanguage();
   const [draft, setDraft] = useState(initial ?? value);
@@ -2197,7 +2368,7 @@ function CellEditor({
       aria-activedescendant={pickedJob ? `${listId}-${jobPick}` : undefined}
       autoFocus
       value={draft}
-      onChange={(event) => { setDraft(event.target.value); setJobPick(-1); }}
+      onChange={(event) => { setDraft(event.target.value); onDraft(event.target.value); setJobPick(-1); }}
       onContextMenu={event => { committed.current = true; onContextMenu(event, draft); }}
       onKeyDown={onKeyDown}
       onBlur={() => finish(draft, 'stay')}

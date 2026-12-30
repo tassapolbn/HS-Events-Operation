@@ -1,6 +1,6 @@
 // Supabase Edge Function: send-notification
-// Sends department notification emails via Resend and records
-// in-app notifications. Only the Events Team / Admin may call it.
+// Sends emails to active department contacts at the saved record's campus
+// and records in-app notifications. Only the Events Team / Admin may call it.
 //
 // Required secrets (Supabase Dashboard -> Edge Functions -> Secrets):
 //   RESEND_API_KEY   - from https://resend.com
@@ -214,6 +214,18 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    let event = null;
+    let request = null;
+    if (payload.type === 'event') {
+      const found = await admin.from('events').select('*').eq('id', payload.id).is('deleted_at', null).single();
+      if (found.error || !found.data) return new Response(JSON.stringify({ error: 'Event not found' }), { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      event = found.data;
+    } else if (payload.type === 'request') {
+      const found = await admin.from('department_requests').select('*').eq('id', payload.id).is('deleted_at', null).single();
+      if (found.error || !found.data) return new Response(JSON.stringify({ error: 'Request not found' }), { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      request = found.data;
+    }
+
     let cancelledRequest = null;
     if (payload.type === 'request_cancel') {
       const found = await admin.from('department_requests').select('*').eq('id', payload.id).is('deleted_at', null).single();
@@ -300,10 +312,20 @@ Deno.serve(async (req: Request) => {
 
     const { data: departments, error: departmentError } = await admin
       .from('departments')
-      .select('id, code, name_en, emails')
+      .select('id, code, name_en')
       .in('id', departmentIds);
     if (departmentError) throw departmentError;
     if (!departments?.length) throw new Error('No recipient department found');
+
+    const campus = (cancelledRequest ?? taskEvent ?? sessionEvent ?? event ?? request).campus;
+    const { data: contacts, error: contactError } = await admin
+      .from('department_contacts')
+      .select('department_id, email')
+      .in('department_id', departmentIds)
+      .eq('campus', campus)
+      .eq('is_active', true)
+      .order('sort_order');
+    if (contactError) throw contactError;
 
     if (cancelledRequest && cancelledRequest.status !== 'cancelled') {
       const saved = await admin.from('department_requests').update({ status: 'cancelled' })
@@ -317,6 +339,7 @@ Deno.serve(async (req: Request) => {
     const notifiedIds: string[] = [];
 
     for (const dept of departments ?? []) {
+      const emails = (contacts ?? []).filter(contact => contact.department_id === dept.id).map(contact => contact.email);
       let subject = '';
       let html = '';
       let inAppTitle = '';
@@ -407,13 +430,7 @@ Deno.serve(async (req: Request) => {
           })),
           link: displayLink(sessionEvent.campus, 'session', sessionRow.id as string, sessionEvent.id as string)
         });
-      } else if (payload.type === 'event') {
-        const { data: event } = await admin
-          .from('events')
-          .select('*')
-          .eq('id', payload.id)
-          .single();
-        if (!event) continue;
+      } else if (payload.type === 'event' && event) {
         const { data: tasks } = await admin
           .from('event_tasks')
           .select('title, start_time, priority')
@@ -447,13 +464,7 @@ Deno.serve(async (req: Request) => {
           taskLines: (tasks ?? []).map((t) => t.title),
           link: displayLink(event.campus, 'event', event.id)
         });
-      } else {
-        const { data: request } = await admin
-          .from('department_requests')
-          .select('*')
-          .eq('id', payload.id)
-          .single();
-        if (!request) continue;
+      } else if (request) {
         requestId = request.id;
         subject = `[Request] ${request.title} - ${dept.name_en}`;
         inAppTitle = request.title;
@@ -482,8 +493,8 @@ Deno.serve(async (req: Request) => {
       // Send the email through the configured transport
       let emailed: string[] = [];
       let errorMsg: string | undefined;
-      if (dept.emails.length === 0) {
-        errorMsg = 'No notification emails configured for this department';
+      if (emails.length === 0) {
+        errorMsg = `No notification email is set for this department at ${campus}`;
       } else if (appsScriptUrl) {
         // Google Apps Script web app: sends from the school Gmail account,
         // no domain verification required.
@@ -491,11 +502,11 @@ Deno.serve(async (req: Request) => {
           const response = await fetch(appsScriptUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ secret: appsScriptSecret, to: dept.emails, subject, html })
+            body: JSON.stringify({ secret: appsScriptSecret, to: emails, subject, html })
           });
           const result = (await response.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
           if (response.ok && result?.ok) {
-            emailed = dept.emails;
+            emailed = emails;
           } else {
             errorMsg = `Apps Script error: ${result?.error ?? `HTTP ${response.status}`}`;
           }
@@ -509,10 +520,10 @@ Deno.serve(async (req: Request) => {
             Authorization: `Bearer ${resendKey}`,
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({ from: notifyFrom, to: dept.emails, subject, html })
+          body: JSON.stringify({ from: notifyFrom, to: emails, subject, html })
         });
         if (response.ok) {
-          emailed = dept.emails;
+          emailed = emails;
         } else {
           errorMsg = `Resend error ${response.status}: ${await response.text()}`;
         }

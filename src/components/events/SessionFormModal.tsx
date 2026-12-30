@@ -9,9 +9,11 @@ import { useLanguage } from '../../i18n';
 import { useToast } from '../ui/Toast';
 import { useSessionMutations } from '../../hooks/useSessions';
 import { useTaskMutations } from '../../hooks/useTasks';
+import { useFormStart } from '../../hooks/useFormStart';
 import { useAuth } from '../../contexts/AuthContext';
 import { nextOrderOnDay } from '../../lib/sessionOrder';
 import { combineDateTime, extractTime } from '../../lib/utils';
+import { changedFields } from '../../lib/changedFields';
 import type { EventSession, EventTask } from '../../types';
 
 interface SessionFormValues {
@@ -43,6 +45,35 @@ interface SessionFormModalProps {
   sessions: Array<Pick<EventSession, 'session_date' | 'sort_order'>>;
 }
 
+function toValues(source: EventSession | null, eventDate: string): SessionFormValues {
+  if (!source) return { floor_plan_attachment_id: '', title: '', session_date: eventDate, location: '', start_time: '', end_time: '', time_note: '', note: '', is_hidden: false };
+  return {
+    floor_plan_attachment_id: source.floor_plan_attachment_id ?? '',
+    title: source.title,
+    session_date: source.session_date,
+    location: source.location,
+    start_time: extractTime(source.start_time) ?? '',
+    end_time: extractTime(source.end_time) ?? '',
+    time_note: source.time_note ?? '',
+    note: source.note ?? '',
+    is_hidden: source.is_hidden === true
+  };
+}
+
+function toInput(values: SessionFormValues) {
+  return {
+    floor_plan_attachment_id: values.floor_plan_attachment_id || null,
+    title: values.title.trim(),
+    session_date: values.session_date,
+    location: values.location.trim(),
+    start_time: combineDateTime(values.session_date, values.start_time || null),
+    end_time: combineDateTime(values.session_date, values.end_time || null),
+    time_note: values.time_note.trim(),
+    note: values.note.trim(),
+    is_hidden: values.is_hidden
+  };
+}
+
 export function SessionFormModal({
   open, onClose, eventId, eventDate, session, duplicateFrom, sourceTasks = [], sessions
 }: SessionFormModalProps) {
@@ -66,35 +97,17 @@ export function SessionFormModal({
     if (!open) return;
     setCopyTasks(true);
     setResetStatus(true);
-    if (source) {
-      reset({
-        floor_plan_attachment_id: source.floor_plan_attachment_id ?? '',
-        title: source.title,
-        session_date: source.session_date,
-        location: source.location,
-        start_time: extractTime(source.start_time) ?? '',
-        end_time: extractTime(source.end_time) ?? '',
-        time_note: source.time_note ?? '',
-        note: source.note ?? '',
-        is_hidden: source.is_hidden === true
-      });
-    } else {
-      reset({ floor_plan_attachment_id: '', title: '', session_date: eventDate, location: '', start_time: '', end_time: '', time_note: '', note: '', is_hidden: false });
-    }
-  }, [open, source, eventDate, reset]);
+  }, [open]);
+
+  const start = useFormStart(
+    open ? (duplicateFrom ? 'copy-' + duplicateFrom.id : session?.id ?? 'new') : null,
+    toValues(source, eventDate),
+    formState.isDirty,
+    reset
+  );
 
   const onSubmit = async (values: SessionFormValues) => {
-    const payload = {
-      floor_plan_attachment_id: values.floor_plan_attachment_id || null,
-      title: values.title.trim(),
-      session_date: values.session_date,
-      location: values.location.trim(),
-      start_time: combineDateTime(values.session_date, values.start_time || null),
-      end_time: combineDateTime(values.session_date, values.end_time || null),
-      time_note: values.time_note.trim(),
-      note: values.note.trim(),
-      is_hidden: values.is_hidden
-    };
+    const payload = toInput(values);
     try {
       if (duplicating) {
         const created = await createSession.mutateAsync({ ...payload, sort_order: nextOrderOnDay(sessions, values.session_date) });
@@ -122,7 +135,9 @@ export function SessionFormModal({
         }
         toast(t('sessions.duplicated'));
       } else if (session) {
-        await updateSession.mutateAsync({ id: session.id, ...payload });
+        if (!start.current) return;
+        const changes = changedFields(toInput(start.current), payload);
+        if (Object.keys(changes).length > 0) await updateSession.mutateAsync({ id: session.id, ...changes });
         toast(t('common.savedSuccess'));
       } else {
         await createSession.mutateAsync({ ...payload, sort_order: nextOrderOnDay(sessions, values.session_date) });

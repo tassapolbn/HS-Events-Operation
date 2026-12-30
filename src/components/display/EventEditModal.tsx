@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { useForm, type Path } from 'react-hook-form';
 import { Link } from 'react-router-dom';
 import { ExternalLink } from 'lucide-react';
@@ -8,10 +7,12 @@ import { Input, Select } from '../ui/Input';
 import { useLanguage } from '../../i18n';
 import { useToast } from '../ui/Toast';
 import { useEventMutations } from '../../hooks/useEvents';
+import { useFormStart } from '../../hooks/useFormStart';
 import { EVENT_STATUSES } from '../../lib/constants';
 import { combineDateTime, extractDate, extractTime } from '../../lib/utils';
 import type { DisplayEvent, EventStatus } from '../../types';
 import { storedEndDate } from '../../lib/eventDays';
+import { changedFields } from '../../lib/changedFields';
 
 const MILESTONES = [
   { key: 'setup_start', label: 'events.setupStart' },
@@ -57,6 +58,53 @@ interface EventEditModalProps {
   event: DisplayEvent | null;
 }
 
+function toValues(event: DisplayEvent): EventEditValues {
+  const schedule = emptySchedule();
+  for (const m of MILESTONES) {
+    const iso = event[m.key];
+    const date = extractDate(iso) ?? '';
+    schedule[m.key] = {
+      date: date === event.event_date ? '' : date,
+      time: extractTime(iso) ?? '',
+      note: event[`${m.key}_note`] ?? ''
+    };
+  }
+  return {
+    name: event.name,
+    status: event.status,
+    event_date: event.event_date,
+    end_date: event.end_date ?? '',
+    location: event.location,
+    schedule
+  };
+}
+
+function toInput(values: EventEditValues) {
+  const at = (key: MilestoneKey) => {
+    const slot = values.schedule[key];
+    return slot.time ? combineDateTime(slot.date || values.event_date, slot.time) : null;
+  };
+  return {
+    name: values.name.trim(),
+    status: values.status,
+    event_date: values.event_date,
+    end_date: storedEndDate(values.event_date, values.end_date),
+    location: values.location.trim(),
+    setup_start: at('setup_start'),
+    venue_ready: at('venue_ready'),
+    event_start: at('event_start'),
+    event_finish: at('event_finish'),
+    breakdown_start: at('breakdown_start'),
+    breakdown_deadline: at('breakdown_deadline'),
+    setup_start_note: values.schedule.setup_start.note.trim(),
+    venue_ready_note: values.schedule.venue_ready.note.trim(),
+    event_start_note: values.schedule.event_start.note.trim(),
+    event_finish_note: values.schedule.event_finish.note.trim(),
+    breakdown_start_note: values.schedule.breakdown_start.note.trim(),
+    breakdown_deadline_note: values.schedule.breakdown_deadline.note.trim()
+  };
+}
+
 /** Compact event editor for the display board. Deeper fields open the full editor. */
 export function EventEditModal({ open, onClose, event }: EventEditModalProps) {
   const { t } = useLanguage();
@@ -66,55 +114,18 @@ export function EventEditModal({ open, onClose, event }: EventEditModalProps) {
     defaultValues: { name: '', status: 'scheduled', event_date: '', end_date: '', location: '', schedule: emptySchedule() }
   });
 
-  useEffect(() => {
-    if (!open || !event) return;
-    const schedule = emptySchedule();
-    for (const m of MILESTONES) {
-      const iso = event[m.key];
-      const date = extractDate(iso) ?? '';
-      schedule[m.key] = {
-        date: date === event.event_date ? '' : date,
-        time: extractTime(iso) ?? '',
-        note: event[`${m.key}_note`] ?? ''
-      };
-    }
-    reset({
-      name: event.name,
-      status: event.status,
-      event_date: event.event_date,
-      end_date: event.end_date ?? '',
-      location: event.location,
-      schedule
-    });
-  }, [open, event, reset]);
+  const start = useFormStart(
+    open && event ? event.id : null,
+    event ? toValues(event) : null,
+    formState.isDirty,
+    reset
+  );
 
   const onSubmit = async (values: EventEditValues) => {
-    if (!event) return;
-    const at = (key: MilestoneKey) => {
-      const slot = values.schedule[key];
-      return slot.time ? combineDateTime(slot.date || values.event_date, slot.time) : null;
-    };
+    if (!event || !start.current) return;
     try {
-      await updateEvent.mutateAsync({
-        id: event.id,
-        name: values.name.trim(),
-        status: values.status,
-        event_date: values.event_date,
-        end_date: storedEndDate(values.event_date, values.end_date),
-        location: values.location.trim(),
-        setup_start: at('setup_start'),
-        venue_ready: at('venue_ready'),
-        event_start: at('event_start'),
-        event_finish: at('event_finish'),
-        breakdown_start: at('breakdown_start'),
-        breakdown_deadline: at('breakdown_deadline'),
-        setup_start_note: values.schedule.setup_start.note.trim(),
-        venue_ready_note: values.schedule.venue_ready.note.trim(),
-        event_start_note: values.schedule.event_start.note.trim(),
-        event_finish_note: values.schedule.event_finish.note.trim(),
-        breakdown_start_note: values.schedule.breakdown_start.note.trim(),
-        breakdown_deadline_note: values.schedule.breakdown_deadline.note.trim()
-      });
+      const changes = changedFields(toInput(start.current), toInput(values));
+      if (Object.keys(changes).length > 0) await updateEvent.mutateAsync({ id: event.id, ...changes });
       toast(t('common.savedSuccess'));
       onClose();
     } catch {
