@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Building2, ClipboardList, Inbox } from 'lucide-react';
@@ -8,7 +9,9 @@ import { useRequests } from '../hooks/useRequests';
 import { activeRequestCounts, activeRequestTotal } from '../lib/requestAlerts';
 import { useDepartments } from '../hooks/useDepartments';
 import { useAuth } from '../contexts/AuthContext';
+import { useCampus } from '../contexts/CampusContext';
 import { useLanguage, type TKey } from '../i18n';
+import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ListHeading } from '../components/ui/ListHeading';
 import { LoadProblem } from '../components/ui/LoadProblem';
@@ -36,6 +39,7 @@ const REQUEST_GROUPS: Record<RequestGroupKey, TKey> = {
 export function MyDepartmentPage() {
   const { t, deptName } = useLanguage();
   const { profile } = useAuth();
+  const { campus, campusFilter, setCampus } = useCampus();
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get('tab') === 'requests' ? 'requests' : 'tasks';
@@ -47,10 +51,23 @@ export function MyDepartmentPage() {
 
   const { data: departments } = useDepartments();
   const dept = (departments ?? []).find((d) => d.id === profile?.department_id);
-  const { data: tasks, isLoading: tasksLoading, refetch: readTasks } = useMyDepartmentTasks(profile?.department_id);
-  const { data: requests, isLoading: requestsLoading, refetch: readRequests } = useRequests(
+  const { data: allTasks, isLoading: tasksLoading, refetch: readTasks } = useMyDepartmentTasks(profile?.department_id);
+  const { data: allRequests, isLoading: requestsLoading, refetch: readRequests } = useRequests(
     profile?.department_id ? { departmentId: profile.department_id } : {}
   );
+  const tasks = useMemo(
+    () => campusFilter === undefined ? allTasks : allTasks?.filter((job) => job.events.campus === campusFilter),
+    [allTasks, campusFilter]
+  );
+  const requests = useMemo(
+    () => campusFilter === undefined ? allRequests : allRequests?.filter((request) => request.campus === campusFilter),
+    [allRequests, campusFilter]
+  );
+  const showAll = () => {
+    flushSync(() => setCampus('ALL'));
+    // The empty-state button is gone; continue from the chosen tab.
+    document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+  };
   const now = useNow(60_000);
   const today = schoolToday(now);
 
@@ -104,7 +121,9 @@ export function MyDepartmentPage() {
 
   const Icon = departmentIcon(dept?.icon ?? 'users');
   const requestCount = activeRequestTotal(activeRequestCounts(requests ?? []), profile.department_id);
-  const openJobs = groups.reduce((sum, group) => sum + group.open.length, 0) - settling.size;
+  const openJobs = groups.reduce((sum, group) => sum + group.open.filter((job) => !settling.has(job.id)).length, 0);
+  const tasksElsewhere = campusFilter !== undefined && tasks?.length === 0 && !!allTasks?.length;
+  const requestsElsewhere = campusFilter !== undefined && requests?.length === 0 && !!allRequests?.length;
   const ahead = groups.filter((group) => !group.past);
   const over = groups.filter((group) => group.past);
 
@@ -150,7 +169,11 @@ export function MyDepartmentPage() {
         ) : !tasks ? (
           <LoadProblem onRetry={readTasks} />
         ) : groups.length === 0 ? (
-          <EmptyState icon={ClipboardList} message={t('myDept.noTasks')} />
+          <EmptyState
+            icon={ClipboardList}
+            message={tasksElsewhere ? fillTemplate(t('myDept.noTasksHere'), { campus }) : t('myDept.noTasks')}
+            action={tasksElsewhere && <Button variant="outline" size="sm" onClick={showAll}>{t('myDept.showAll')}</Button>}
+          />
         ) : (
           <div role="tabpanel" className="space-y-6">
             {[{ key: 'ahead', label: t('myDept.ahead'), list: ahead }, { key: 'over', label: t('myDept.over'), list: over }]
@@ -179,7 +202,11 @@ export function MyDepartmentPage() {
         ) : !requests ? (
           <LoadProblem onRetry={readRequests} />
         ) : requestGroups.length === 0 ? (
-          <EmptyState icon={Inbox} message={t('requests.noRequests')} />
+          <EmptyState
+            icon={Inbox}
+            message={requestsElsewhere ? fillTemplate(t('myDept.noRequestsHere'), { campus }) : t('requests.noRequests')}
+            action={requestsElsewhere && <Button variant="outline" size="sm" onClick={showAll}>{t('myDept.showAll')}</Button>}
+          />
         ) : (
           <div role="tabpanel" className="space-y-6">
             {requestGroups.map((group, groupIndex) => (

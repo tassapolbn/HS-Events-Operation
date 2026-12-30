@@ -1,11 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { groupJobs } from '../src/lib/myJobs.ts';
+
+const source = path => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
 
 const today = '2026-12-24';
 const event = (id, event_date, end_date = null) => ({ id, name: id, event_date, end_date });
 let count = 0;
 const job = (events, status = 'not_started', extra = {}) => ({ id: `j${++count}`, event_id: events.id, events, status, sort_order: count, start_time: null, ...extra });
+
+test('department jobs read the event campus without splitting the cache', () => {
+  const hook = source('hooks/useTasks.ts').split('export function useMyDepartmentTasks')[1];
+  const columns = hook.match(/events!inner\(([^)]+)\)/)[1].split(',').map(column => column.trim());
+  assert.ok(columns.includes('campus'));
+  assert.match(hook, /events: \{[^}]*campus: Campus/);
+  assert.match(hook, /queryKey: \['my-tasks', departmentId\]/);
+});
+
+test('the department page filters both cached lists by the campus switch', () => {
+  const page = source('pages/MyDepartmentPage.tsx');
+  assert.match(page, /const \{ campus, campusFilter, setCampus \} = useCampus\(\)/);
+  assert.match(page, /data: allTasks[^\n]*useMyDepartmentTasks/);
+  assert.match(page, /data: allRequests[^\n]*useRequests/);
+  assert.match(page, /const tasks = useMemo\(\s*\(\) => campusFilter === undefined \? allTasks : allTasks\?\.filter\(\(job\) => job\.events\.campus === campusFilter\),\s*\[allTasks, campusFilter\]/);
+  assert.match(page, /const requests = useMemo\(\s*\(\) => campusFilter === undefined \? allRequests : allRequests\?\.filter\(\(request\) => request\.campus === campusFilter\),\s*\[allRequests, campusFilter\]/);
+});
 
 test('what is ahead comes first, soonest on top, and what is over at the end, latest first', () => {
   const jobs = ['2026-12-01', '2026-12-30', '2026-12-24', '2026-12-15'].map((day) => job(event(day, day)));

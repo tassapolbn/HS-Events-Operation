@@ -17,6 +17,18 @@ test('active requests exclude completed and cancelled and count each department'
   assert.deepEqual(activeRequestCounts(requests), { maintenance: 2, it: 1 });
 });
 
+test('the counts can be asked for one campus only', () => {
+  const requests = [
+    { department_id: 'maintenance', status: 'new', campus: 'HSC' },
+    { department_id: 'maintenance', status: 'in_progress', campus: 'HSN' },
+    { department_id: 'maintenance', status: 'completed', campus: 'HSN' },
+    { department_id: 'it', status: 'acknowledged', campus: 'HSC' }
+  ];
+  assert.deepEqual(activeRequestCounts(requests, 'HSC'), { maintenance: 1, it: 1 });
+  assert.deepEqual(activeRequestCounts(requests, 'HSN'), { maintenance: 1 });
+  assert.deepEqual(activeRequestCounts(requests, undefined), { maintenance: 2, it: 1 });
+});
+
 test('totals support one department, all departments and empty input', () => {
   const counts = { maintenance: 2, it: 1 };
   assert.equal(activeRequestTotal(counts, 'maintenance'), 2);
@@ -54,23 +66,27 @@ test('display shell has an accessible requests tab badge and distinct department
 
 test('counts query uses request invalidation, campus and archive-safe filtering', () => {
   const hook = source('hooks/useRequests.ts').split('export function useActiveRequestCounts')[1].split('export function useRequest(')[0];
+  // Read again after a switch, but both campuses are in every reading: the numbers must not blink
   assert.match(hook, /queryKey: \['requests', 'active-counts', campus \?\? 'all'\]/);
-  assert.match(hook, /\.select\('department_id, status'\)/);
+  assert.match(hook, /placeholderData: \(previous\) => previous,/);
+  assert.match(hook, /\.select\('department_id, status, campus'\)/);
+  assert.doesNotMatch(hook, /\.eq\('campus'/);
   assert.match(hook, /\.is\('deleted_at', null\)/);
   assert.match(hook, /\.is\('archived_at', null\)/);
   assert.match(hook, /\.not\('status', 'in', '\(completed,cancelled\)'\)/);
-  assert.match(hook, /if \(campus\) query = query\.eq\('campus', campus\)/);
   assert.match(hook, /isArchiveSchemaMissing\(error\).*build\(false\)/);
-  assert.match(hook, /return activeRequestCounts\(data \?\? \[\]\)/);
+  assert.match(hook, /select: \(open\) => activeRequestCounts\(open, campus\)/);
 });
 
-test('signed-in alerts use campus counts in navigation and all campuses in the reminder', () => {
+test('signed-in alerts follow the campus switch in navigation and the reminder', () => {
   const sidebar = source('components/layout/Sidebar.tsx');
   assert.match(sidebar, /useActiveRequestCounts\(campusFilter\)/);
   assert.match(sidebar, /profile\?\.department_id && !isEventsTeam \? departmentCount : activeRequestTotal/);
   assert.match(source('components/layout/AppLayout.tsx'), /<TodayAlerts \/>\s*<RequestAlerts \/>/);
   const reminder = source('components/layout/RequestAlerts.tsx');
-  assert.match(reminder, /useActiveRequestCounts\(\)/);
+  assert.match(reminder, /const \{ campus, campusFilter \} = useCampus\(\)/);
+  assert.match(reminder, /useActiveRequestCounts\(campusFilter\)/);
+  assert.ok(reminder.includes('const signature = `${departmentId}:${campus}:${count}`'));
   assert.match(reminder, /!departmentId \|\| isEventsTeam \|\| count === 0 \|\| hidden === signature/);
   assert.match(reminder, /searchParams\.get\('tab'\) === 'requests'/);
   assert.match(reminder, /to="\/my-department\?tab=requests"/);

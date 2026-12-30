@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Inbox, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useCampus } from '../../contexts/CampusContext';
 import { useActiveRequestCounts } from '../../hooks/useRequests';
 import { useLanguage } from '../../i18n';
 
@@ -14,14 +15,15 @@ function readHidden(): string {
 export function RequestAlerts() {
   const { profile, isEventsTeam } = useAuth();
   const { t } = useLanguage();
+  const { campus, campusFilter } = useCampus();
   const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
-  // All campuses: a department's work matters wherever it is.
-  const { data: counts } = useActiveRequestCounts();
+  // Match the menu and the department page this reminder opens.
+  const { data: counts } = useActiveRequestCounts(campusFilter);
   const [hidden, setHidden] = useState(readHidden);
   const departmentId = profile?.department_id;
   const count = departmentId ? counts?.[departmentId] ?? 0 : 0;
-  const signature = `${departmentId}:${count}`;
+  const signature = `${departmentId}:${campus}:${count}`;
   useEffect(() => {
     if (counts === undefined || !departmentId || !hidden || hidden === signature) return;
     setHidden('');

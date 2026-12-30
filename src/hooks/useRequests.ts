@@ -49,25 +49,31 @@ export function useRequests(filters: RequestFilters = {}) {
   });
 }
 
+/**
+ * Every reading holds both campuses. After a switch the last one gives the new
+ * number at once, so the reminder does not blink, while it is read again.
+ */
 export function useActiveRequestCounts(campus?: string) {
   return useQuery({
     queryKey: ['requests', 'active-counts', campus ?? 'all'],
-    queryFn: async (): Promise<Record<string, number>> => {
+    // Written here, not keepPreviousData: that one keeps the number of the campus
+    // in between when somebody switches twice before the answer is there.
+    placeholderData: (previous) => previous,
+    queryFn: async () => {
       const build = (hideArchived: boolean) => {
-        let query = supabase.from('department_requests')
-          .select('department_id, status')
+        const query = supabase.from('department_requests')
+          .select('department_id, status, campus')
           .is('deleted_at', null)
           .not('status', 'in', '(completed,cancelled)');
-        if (hideArchived) query = query.is('archived_at', null);
-        if (campus) query = query.eq('campus', campus);
-        return query;
+        return hideArchived ? query.is('archived_at', null) : query;
       };
       let { data, error } = await build(true);
       // Before the archive migration there is no archived_at and nothing is archived.
       if (isArchiveSchemaMissing(error)) ({ data, error } = await build(false));
       if (error) throw error;
-      return activeRequestCounts(data ?? []);
-    }
+      return data ?? [];
+    },
+    select: (open) => activeRequestCounts(open, campus)
   });
 }
 

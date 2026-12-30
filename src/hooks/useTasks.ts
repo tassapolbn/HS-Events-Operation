@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
-import type { ChecklistItem, EventTask } from '../types';
+import type { Campus, ChecklistItem, EventTask } from '../types';
 
 export type TaskInput = Partial<Omit<EventTask, 'id' | 'created_at' | 'updated_at' | 'deleted_at'>>;
 export type TaskPatch = TaskInput & { id: string };
@@ -183,7 +183,7 @@ export function useMyDepartmentTasks(departmentId: string | null | undefined) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('event_tasks')
-        .select('*, events!inner(id, name, event_date, end_date, location, status, header_color, deleted_at)')
+        .select('*, events!inner(id, name, event_date, end_date, location, status, header_color, campus, deleted_at)')
         .eq('department_id', departmentId!)
         .is('deleted_at', null)
         .is('events.deleted_at', null)
@@ -191,7 +191,7 @@ export function useMyDepartmentTasks(departmentId: string | null | undefined) {
         .order('created_at', { ascending: false });
       if (error) throw error;
       type Row = EventTask & {
-        events: { id: string; name: string; event_date: string; end_date: string | null; location: string; status: string; header_color: string };
+        events: { id: string; name: string; event_date: string; end_date: string | null; location: string; status: string; header_color: string; campus: Campus };
       };
       return (data ?? []) as Row[];
     }

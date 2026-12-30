@@ -21,9 +21,17 @@ for (const color of ['#0d9488', '#dc2626', '#d97706', '#16a34a', '#000000', '#ff
     assert.ok(contrast(tone.stageBar, '#1a3c5e') >= 3);
     const white = contrast('#ffffff', color);
     assert.equal(tone.onSolid, white >= 4.5 || white > contrast('#0e1f31', color) ? '#ffffff' : '#0e1f31');
+    assert.equal(tone.icon, white >= 3 ? '#ffffff' : '#0e1f31');
+    assert.ok(contrast(tone.icon, color) >= 3);
     assert.strictEqual(toneOf(color), tone);
   });
 }
+
+test('the four department colours use white icons', () => {
+  for (const color of ['#0d9488', '#dc2626', '#d97706', '#16a34a']) {
+    assert.equal(toneOf(color).icon, '#ffffff');
+  }
+});
 
 test('short and uppercase hex normalize to the same memoised tone', () => {
   assert.strictEqual(toneOf('#AbC'), toneOf('#aabbcc'));
@@ -31,13 +39,13 @@ test('short and uppercase hex normalize to the same memoised tone', () => {
   assert.equal(toneOf('#000').soft, '#e0e0e0');
 });
 
-test('invalid input falls back and variables expose all eight shared colours', () => {
+test('invalid input falls back and variables expose all nine shared colours', () => {
   for (const input of [null, undefined, '', 'red', '#ff', '#ffff', '#12345678', '#gggggg', ' #fff']) {
     assert.strictEqual(toneOf(input), toneOf('#1a3c5e'));
   }
   const tone = toneOf('#abc');
   assert.deepEqual(toneVars('#abc'), {
-    '--tone': tone.solid, '--tone-on': tone.onSolid, '--tone-soft': tone.soft,
+    '--tone': tone.solid, '--tone-on': tone.onSolid, '--tone-icon': tone.icon, '--tone-soft': tone.soft,
     '--tone-ink': tone.ink, '--tone-bar': tone.bar, '--tone-soft-dark': tone.softDark,
     '--tone-ink-dark': tone.inkDark, '--tone-bar-dark': tone.barDark
   });

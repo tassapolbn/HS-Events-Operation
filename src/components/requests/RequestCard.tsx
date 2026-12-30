@@ -45,7 +45,11 @@ export function RequestCard({ request, department, now, index = 0, quiet, action
         <span
           aria-hidden="true"
           title={department && deptName(department)}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[color:var(--tone)] text-[color:var(--tone-on)] ring-1 ring-inset ring-black/5 dark:ring-white/10"
+          className={cn(
+            'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset ring-black/5 dark:ring-white/10',
+            // The whole card fades when it is quiet: the deeper shade keeps the icon clear on it
+            quiet ? 'bg-[color:var(--tone-ink)] text-white' : 'bg-[color:var(--tone)] text-[color:var(--tone-icon)]'
+          )}
         >
           <Icon className="h-5 w-5" />
         </span>
@@ -65,7 +69,8 @@ export function RequestCard({ request, department, now, index = 0, quiet, action
           </div>
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem] leading-snug text-slate-500 dark:text-slate-400">
-          <span className="inline-flex flex-wrap items-center gap-x-2 max-sm:basis-full">
+          {/* Without a department only the phone has something here: the campus */}
+          <span className={cn('inline-flex flex-wrap items-center gap-x-2 max-sm:basis-full', !department && 'sm:hidden')}>
             {department && <span className="font-semibold text-[color:var(--tone-ink)] dark:text-[color:var(--tone-ink-dark)]">{deptName(department)}</span>}
             <span className="sm:hidden"><CampusBadge campus={request.campus} /></span>
           </span>

@@ -1,6 +1,7 @@
 export interface Tone {
   solid: string;
   onSolid: string;
+  icon: string;
   soft: string;
   ink: string;
   bar: string;
@@ -66,6 +67,8 @@ export function toneOf(color: string | null | undefined): Tone {
   const tone: Tone = {
     solid,
     onSolid: whiteContrast >= 4.5 || whiteContrast > contrast(NAVY, solid) ? WHITE : NAVY,
+    // Line drawings need 3:1 contrast, less than text.
+    icon: whiteContrast >= 3 ? WHITE : NAVY,
     soft,
     ink: readable(solid, NAVY, [soft, WHITE], 4.5),
     bar: readable(solid, NAVY, ['#e2e8f0'], 3),
@@ -84,6 +87,7 @@ export function toneVars(color: string | null | undefined): Record<string, strin
   return {
     '--tone': tone.solid,
     '--tone-on': tone.onSolid,
+    '--tone-icon': tone.icon,
     '--tone-soft': tone.soft,
     '--tone-ink': tone.ink,
     '--tone-bar': tone.bar,

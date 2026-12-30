@@ -4,15 +4,16 @@ import { eventCoversDay } from '../../lib/eventDays';
 import type { JobGroup } from '../../lib/myJobs';
 import { toneOf } from '../../lib/tone';
 import { cn, fillTemplate, formatDateRange, formatTime } from '../../lib/utils';
-import type { EventStatus, EventTask } from '../../types';
+import type { Campus, EventStatus, EventTask } from '../../types';
 import { PriorityBadge, TaskStatusBadge } from '../ui/Badge';
+import { CampusBadge } from '../ui/CampusBadge';
 import { Card, CardLink } from '../ui/Card';
 import { DateTile } from '../ui/DateTile';
 import { ProgressBar } from '../ui/Progress';
 import { DistanceChip } from '../events/DistanceChip';
 
 export type MyJob = EventTask & {
-  events: { id: string; name: string; event_date: string; end_date: string | null; location: string; status: string; header_color: string };
+  events: { id: string; name: string; event_date: string; end_date: string | null; location: string; status: string; header_color: string; campus: Campus };
 };
 
 interface JobGroupCardProps {
@@ -46,7 +47,10 @@ export function JobGroupCard({ group, today, index, settling, onTick }: JobGroup
             <h3 className="min-w-0 basis-full text-[1.0625rem] font-bold leading-snug text-slate-900 dark:text-white sm:flex-1 sm:basis-0">
               <CardLink to={`/events/${event.id}`}>{event.name}</CardLink>
             </h3>
-            <DistanceChip event={{ ...event, status: event.status as EventStatus }} today={today} />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <DistanceChip event={{ ...event, status: event.status as EventStatus }} today={today} />
+              <CampusBadge campus={event.campus} />
+            </div>
           </div>
           <p className="mt-1 text-[0.8125rem] leading-snug text-slate-500 dark:text-slate-400 sm:mt-0.5">{facts.join(' · ')}</p>
           {total > 0 && (
